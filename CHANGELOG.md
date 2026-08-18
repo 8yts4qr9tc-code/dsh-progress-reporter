@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0 - 2026-08-18
+
+- Replace the fixed tool-call threshold with Codex-style time and meaningful-state guidance.
+- Ask agents to report meaningful phase completion, blockers, decisions, and upcoming lengthy work.
+- Use a 60-second silence checkpoint at the next official step boundary.
+- Remove step-count and tool-count configuration.
+
 ## 0.1.1 - 2026-08-18
 
 - Remove runtime dependencies so desktop preinstallation is self-contained.
