@@ -1,0 +1,10 @@
+- insert:
+    - id: progress-reporter
+      name: dsh-progress-reporter
+      config:
+        enabled: true
+        intervalSeconds: 90
+        toolCallThreshold: 6
+        minimumSteps: 3
+        repeatAfterSteps: 2
+        includeSubagents: false
