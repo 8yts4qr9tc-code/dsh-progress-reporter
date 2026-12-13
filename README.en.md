@@ -11,7 +11,7 @@ Target client: **USTC TokenWorks 0.2.207 (bundled DSH 0.2.2-rc.5)**. The package
 - Seeds a short reporting policy when a new session starts: state the plan before complex work, and send 1-3 sentences after meaningful phases, blockers, plan changes, or long silence.
 - Requests a progress update at the next safe pre-step boundary after about 60 seconds without visible assistant text. Consecutive silence backs off 60 → 120 → 240 seconds, at most 3 forced reminders per user turn.
 - Treats only official `agent/assistant-stream` `text-delta` chunks and non-empty text blocks in final `assistant/message` events as user-visible text; reasoning and tool arguments never reset the silence timer.
-- Checks the persisted history before seeding a resumed session, so the policy is not injected twice. After compaction folds the policy away, the next request's pre-step restores it, without an extra model step.
+- Checks the persisted history before seeding a resumed session, so the policy is not injected twice. After compaction folds the policy away, the very next pre-step (inside the same request) restores it, without an extra model step.
 - Excludes subagents by default to avoid noisy concurrent updates.
 - Runs locally with no network calls, storage, credentials, or API keys, and never starts an LLM request on its own.
 

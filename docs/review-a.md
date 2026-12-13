@@ -1,3 +1,10 @@
+> **Post-hoc status note (added after the review was committed).** Reviewer A ran
+> against an uncommitted working tree whose fixes later became commit `b287c14`.
+> Therefore "HEAD `5188b33` does not contain these changes" was true at review
+> time and is stale now, and the "18/18" figure predates the three tests added in
+> that commit (`npm test` is **21/21** at delivery). A targeted re-review of those
+> fixes was done separately by Reviewer B — see `docs/review-report.md`.
+
 # Independent review A — dsh-progress-reporter 0.2.2-local.1
 
 Target: HEAD `5188b33` (tag `snapshot-6-acceptance`), baseline `e0be531`, branch

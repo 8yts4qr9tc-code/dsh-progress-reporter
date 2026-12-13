@@ -50,3 +50,32 @@ source and waterfall contract from the extracted app.asar sources.
   `long-running-task` in `ctx.skills.list()`.
 - `npm test` 18/18 (new registration test). Tarball rebuilt, sha256
   `2a21a9e5aed06fcff6930315cc110aeb4c1be483f00c783c8293e2c5ac33d1ab`.
+
+## 2026-12-13 23:39–00:20 — real-host verification round and freeze
+
+Reviewer A returned CONDITIONAL PASS (no P0/P1; P2-1 checksum, P3-1..P3-4) and
+its fixes landed as `b287c14` (21/21 unit tests). Then the required real-host
+matrix was executed on the isolated home `/tmp/dsh-home-audit`:
+
+- 180 s background job (`bf3b2daa`): 4 real interim updates, beats 30.011–30.018 s
+  apart, no fabricated numbers.
+- Blocking `sleep 100`: exactly one checkpoint at the first pre-step after the
+  tool returned; no mid-call channel exists (documented limitation).
+- Cancellation (`3c534b99`): `turn/end` `aborted/user`, 0 checkpoints, nothing
+  injected after abort.
+- Goal mode (`760a1e97`): 4 auto-continued rounds, single policy, goal completed.
+- Real `/compact` on profile `headless-plain` (`b9ac3f97`): `compaction/start` →
+  `compaction/summary` → `compaction/end`, policy restored exactly once inside
+  the next pre-step, 3 plugin refs total.
+- Subagent isolation (`5c2f255a` + subagent session): 0 plugin refs in the
+  subagent log.
+- Final tarball smoke (`1e3bbddb`): policy row + `FINAL-OK`, 1 policy notice.
+- Cost: plugin adds 0 model requests; policy 761 chars once, checkpoint 398
+  chars each (≤3/turn, backoff 60→120→240 s).
+
+Reviewer B re-reviewed only `b287c14`: accept-with-notes, no regression; its
+P3 wording slip in both READMEs was fixed. Documentation refreshed:
+`docs/test-report.md` (real-host matrix, cost model, corrected install commands —
+0.2.2-rc.5 has no `dsh plugin` subcommand), `docs/manual-acceptance.md`,
+`docs/review-report.md`, both READMEs (verification matrix + three-part token
+cost), `CHANGELOG.md`.
