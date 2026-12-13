@@ -7,6 +7,8 @@ import {
   isVisibleStreamChunk,
   shouldRequestProgress,
   createPolicyNotice,
+  readSkillBody,
+  installSkill,
 } from "../lib/index.js";
 
 const realNow = Date.now;
@@ -114,6 +116,24 @@ async function at(now, fn) {
 
 function decision(messages = []) {
   return { kind: "enter", messages };
+}
+
+/**
+ * Commit a proposed checkpoint the way the host does: append it to the session
+ * log and emit the committed `user/message` event. A proposal that is not
+ * committed is discarded and re-proposed at the next pre-step.
+ */
+async function commitCheckpoint(ctx, agent, notice, time = clock.now) {
+  agent.session.messages.push(notice);
+  await ctx.emit("session/event", agent.session, { type: "user/message", time, data: notice });
+}
+
+/** Run one admitted pre-step at a controlled time. */
+function preStepAt(preStep, agent, now) {
+  return at(now, () => preStep(
+    { agent, messages: [], signal: { aborted: false }, step: 2, turn: 1 },
+    async () => decision([{ source: { kind: "system-prompt" } }]),
+  ));
 }
 
 test("normalizeConfig applies defaults and clamps", () => {
@@ -315,22 +335,26 @@ test("silence threshold and exponential backoff", async () => {
 });
 
 test("one checkpoint after silence, backoff, then max three per turn", async () => {
-  const { created, preStep } = setup();
+  const { ctx, created, preStep } = setup();
   const agent = createAgent(createSession());
   await at(0, () => created({ agent }));
   const run = (now) => at(now, () => preStep(
     { agent, messages: [], signal: { aborted: false }, step: 2, turn: 1 },
     async () => decision([{ source: { kind: "system-prompt" } }]),
   ));
+  const propose = async (now) => {
+    const result = await run(now);
+    assert.equal(result.messages.length, 2);
+    assert.equal(result.messages[0].source.purpose, "checkpoint");
+    await commitCheckpoint(ctx, agent, result.messages[0], now);
+  };
 
   assert.equal((await run(59999)).messages.length, 1);
-  const first = await run(60000);
-  assert.equal(first.messages.length, 2);
-  assert.equal(first.messages[0].source.purpose, "checkpoint");
+  await propose(60000);
   assert.equal((await run(179999)).messages.length, 1);
-  assert.equal((await run(180000)).messages.length, 2);
+  await propose(180000);
   assert.equal((await run(419999)).messages.length, 1);
-  assert.equal((await run(420000)).messages.length, 2);
+  await propose(420000);
   assert.equal((await run(1000000)).messages.length, 1);
 });
 
@@ -344,7 +368,9 @@ test("visible stream text resets silence and backoff without resetting the turn 
     async () => decision([{ source: { kind: "system-prompt" } }]),
   ));
 
-  assert.equal((await run(60000)).messages.length, 2);
+  const first = await run(60000);
+  assert.equal(first.messages.length, 2);
+  await commitCheckpoint(ctx, agent, first.messages[0], 60000);
   await at(70000, () => ctx.emit("agent/assistant-stream", {
     agent,
     frame: { type: "chunk", time: 70000, chunk: { type: "text-delta", index: 0, text: "status" } },
@@ -354,13 +380,15 @@ test("visible stream text resets silence and backoff without resetting the turn 
     frame: { type: "chunk", time: 70000, chunk: { type: "reasoning-delta", index: 0, text: "thinking" } },
   }));
   assert.equal((await run(129999)).messages.length, 1);
-  assert.equal((await run(130000)).messages.length, 2);
+  const second = await run(130000);
+  assert.equal(second.messages.length, 2);
+  await commitCheckpoint(ctx, agent, second.messages[0], 130000);
   assert.equal((await run(190000)).messages.length, 1);
   assert.equal((await run(250000)).messages.length, 2);
 });
 
 test("a real user task resets the per-turn limit", async () => {
-  const { created, preStep } = setup();
+  const { ctx, created, preStep } = setup();
   const agent = createAgent(createSession());
   await at(0, () => created({ agent }));
   const run = (now, messages) => at(now, () => preStep(
@@ -369,10 +397,13 @@ test("a real user task resets the per-turn limit", async () => {
   ));
   let result = await run(60000, [{ source: { kind: "system-prompt" } }]);
   assert.equal(result.messages.length, 2);
+  await commitCheckpoint(ctx, agent, result.messages[0], 60000);
   result = await run(180000, [{ source: { kind: "system-prompt" } }]);
   assert.equal(result.messages.length, 2);
+  await commitCheckpoint(ctx, agent, result.messages[0], 180000);
   result = await run(420000, [{ source: { kind: "system-prompt" } }]);
   assert.equal(result.messages.length, 2);
+  await commitCheckpoint(ctx, agent, result.messages[0], 420000);
   result = await run(1000000, [{ source: { kind: "system-prompt" } }]);
   assert.equal(result.messages.length, 1);
 
@@ -383,7 +414,7 @@ test("a real user task resets the per-turn limit", async () => {
 });
 
 test("the plugin's own notice does not count as a new user task", async () => {
-  const { created, preStep } = setup();
+  const { ctx, created, preStep } = setup();
   const agent = createAgent(createSession());
   await at(0, () => created({ agent }));
   let result = await at(60000, () => preStep(
@@ -391,6 +422,7 @@ test("the plugin's own notice does not count as a new user task", async () => {
     async () => decision([{ source: { kind: "system-prompt" } }]),
   ));
   assert.equal(result.messages.length, 2);
+  await commitCheckpoint(ctx, agent, result.messages[0], 60000);
   result = await at(61000, () => preStep(
     { agent, messages: [pluginNotice()], signal: { aborted: false }, step: 2, turn: 1 },
     async () => decision([pluginNotice()]),
@@ -403,6 +435,118 @@ test("the plugin's own notice does not count as a new user task", async () => {
     async () => decision([{ source: { kind: "system-prompt" } }]),
   ));
   assert.equal(result.messages.length, 2);
+});
+
+test("discarded checkpoint proposals spend no budget and are re-proposed", async () => {
+  const { created, preStep } = setup();
+  const agent = createAgent(createSession());
+  await at(0, () => created({ agent }));
+
+  for (const now of [60000, 60001, 60002]) {
+    const result = await preStepAt(preStep, agent, now);
+    assert.equal(result.messages.length, 2);
+    assert.equal(result.messages[0].source.purpose, "checkpoint");
+  }
+  // Three discarded proposals must not consume maxRemindersPerTurn (3).
+  const late = await preStepAt(preStep, agent, 1000000);
+  assert.equal(late.messages.length, 2);
+  assert.equal(late.messages[0].source.purpose, "checkpoint");
+});
+
+test("a committed checkpoint advances the budget exactly once", async () => {
+  const { ctx, created, preStep } = setup();
+  const agent = createAgent(createSession());
+  await at(0, () => created({ agent }));
+
+  const first = await preStepAt(preStep, agent, 60000);
+  assert.equal(first.messages.length, 2);
+  await commitCheckpoint(ctx, agent, first.messages[0], 60000);
+
+  assert.equal((await preStepAt(preStep, agent, 60001)).messages.length, 1);
+  assert.equal((await preStepAt(preStep, agent, 179999)).messages.length, 1);
+  assert.equal((await preStepAt(preStep, agent, 180000)).messages.length, 2);
+});
+
+test("a user/message event for another checkpoint id changes nothing", async () => {
+  const { ctx, created, preStep } = setup();
+  const agent = createAgent(createSession());
+  await at(0, () => created({ agent }));
+
+  const first = await preStepAt(preStep, agent, 60000);
+  assert.equal(first.messages.length, 2);
+  await ctx.emit("session/event", agent.session, {
+    type: "user/message",
+    time: 60000,
+    data: { ...pluginNotice(), id: "a-different-checkpoint" },
+  });
+  // The real commit still owns the outstanding proposal. If the foreign event
+  // had cleared it, this commit would be ignored and the next call would
+  // re-propose immediately.
+  await ctx.emit("session/event", agent.session, {
+    type: "user/message",
+    time: 120000,
+    data: first.messages[0],
+  });
+  assert.equal((await preStepAt(preStep, agent, 180000)).messages.length, 1);
+});
+
+test("a lost commit event is reconciled from the session log exactly once", async () => {
+  const { created, preStep } = setup();
+  const agent = createAgent(createSession());
+  await at(0, () => created({ agent }));
+
+  const first = await preStepAt(preStep, agent, 60000);
+  assert.equal(first.messages.length, 2);
+  // The host wrote the notice to the log but its `session/event` never arrived.
+  agent.session.messages.push(first.messages[0]);
+
+  const reconciled = await preStepAt(preStep, agent, 60001);
+  assert.equal(reconciled.messages.length, 1);
+  assert.equal((await preStepAt(preStep, agent, 179999)).messages.length, 1);
+  assert.equal((await preStepAt(preStep, agent, 180000)).messages.length, 2);
+});
+
+test("the per-turn cap holds for committed checkpoints", async () => {
+  const { ctx, created, preStep } = setup();
+  const agent = createAgent(createSession());
+  await at(0, () => created({ agent }));
+
+  for (const now of [60000, 180000, 420000]) {
+    const result = await preStepAt(preStep, agent, now);
+    assert.equal(result.messages.length, 2);
+    await commitCheckpoint(ctx, agent, result.messages[0], now);
+  }
+  assert.equal((await preStepAt(preStep, agent, 1000000)).messages.length, 1);
+  assert.equal((await preStepAt(preStep, agent, 10000000)).messages.length, 1);
+});
+
+test("duplicate commit events do not double count", async () => {
+  const { ctx, created, preStep } = setup();
+  const agent = createAgent(createSession());
+  await at(0, () => created({ agent }));
+
+  const first = await preStepAt(preStep, agent, 60000);
+  assert.equal(first.messages.length, 2);
+  const notice = first.messages[0];
+  await commitCheckpoint(ctx, agent, notice, 60000);
+  // A redelivered commit must find an empty slot and change nothing.
+  await ctx.emit("session/event", agent.session, { type: "user/message", time: 61000, data: notice });
+
+  assert.equal((await preStepAt(preStep, agent, 179999)).messages.length, 1);
+  assert.equal((await preStepAt(preStep, agent, 180000)).messages.length, 2);
+});
+
+test("an outstanding proposal is dropped with the agent without injecting", async () => {
+  const { ctx, created, preStep } = setup();
+  const agent = createAgent(createSession());
+  await at(0, () => created({ agent }));
+
+  const first = await preStepAt(preStep, agent, 60000);
+  assert.equal(first.messages.length, 2);
+  await ctx.emit("agent/disposed", { agent });
+
+  const disposed = await preStepAt(preStep, agent, 1000000);
+  assert.equal(disposed.messages.length, 1);
 });
 
 test("waterfall preserves other decision fields and message order", async () => {
@@ -492,6 +636,67 @@ test("embeds the long-running-task skill through ctx.skills", () => {
   assert.ok(skill.content.includes("Long-Running Task"));
   assert.equal(skill.content.startsWith("---"), false);
   assert.ok(skill.content.includes("job_output"));
+});
+
+test("a missing skill body warns once and registers nothing", () => {
+  const ctx = createCtx();
+  const warnings = [];
+  let injectCalls = 0;
+  const originalInject = ctx.inject;
+  ctx.inject = (names, callback) => {
+    injectCalls += 1;
+    return originalInject.call(ctx, names, callback);
+  };
+  ctx.logger = { warn: (message) => warnings.push(message) };
+
+  assert.equal(readSkillBody(new URL("./missing-skill/SKILL.md", import.meta.url)), null);
+  assert.doesNotThrow(() => installSkill(ctx, normalizeConfig(), null));
+  assert.equal(warnings.length, 1);
+  assert.ok(warnings[0].length <= 200);
+  assert.equal(injectCalls, 0);
+  assert.deepEqual(ctx.skills.registrations, []);
+});
+
+test("a failing skill registration warns instead of throwing", () => {
+  const ctx = createCtx();
+  const warnings = [];
+  ctx.logger = { warn: (message) => warnings.push(message) };
+  ctx.skills.register = () => {
+    throw new Error("registry unavailable");
+  };
+
+  assert.doesNotThrow(() => installSkill(ctx, normalizeConfig(), "long task body"));
+  assert.equal(warnings.length, 1);
+});
+
+test("a failing skills inject warns instead of throwing", () => {
+  const ctx = createCtx();
+  const warnings = [];
+  ctx.logger = { warn: (message) => warnings.push(message) };
+  ctx.inject = () => {
+    throw new Error("child context unavailable");
+  };
+
+  assert.doesNotThrow(() => installSkill(ctx, normalizeConfig(), "long task body"));
+  assert.equal(warnings.length, 1);
+});
+
+test("apply never throws because of skill problems and needs no logger", () => {
+  const brokenInject = createCtx();
+  brokenInject.inject = () => {
+    throw new Error("child context unavailable");
+  };
+  assert.doesNotThrow(() => apply(brokenInject, {}));
+
+  const brokenRegistry = createCtx();
+  brokenRegistry.skills.register = () => {
+    throw new Error("registry unavailable");
+  };
+  assert.doesNotThrow(() => apply(brokenRegistry, {}));
+
+  const mobile = createCtx();
+  assert.doesNotThrow(() => apply(mobile, {}));
+  assert.equal(mobile.skills.registrations.length, 1);
 });
 
 test("empty or filtered steps stay empty and uncommitted policy is retried", async () => {

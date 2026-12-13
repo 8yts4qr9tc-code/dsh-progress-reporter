@@ -101,3 +101,35 @@ cost), `CHANGELOG.md`.
 
 Next: Phase 1 — fix R1 (test script), R2 (checkpoint proposal/commit accounting),
 R3 (skill diagnostics), with regression tests.
+
+## 2026-12-14 — Release round 0.3.0-rc.1, Phase 1 (external-review fixes)
+
+- **R1 test evidence.** `npm test` now runs `test/*.test.js` behind a shell guard;
+  a checkout without tests exits 1 with an explicit message instead of reporting
+  `tests 0` success. The tarball now ships `test/` (added to `files`), so running
+  `npm test` inside the extracted artifact executes the real suite.
+  Evidence: repo `npm test` → 34/34, exit 0; extracted
+  `dsh-progress-reporter-0.3.0-local.1.tgz` → 34/34, exit 0; stripped copy
+  (`/tmp/pkg-notest`, no `test/`) → exit 1 with the guard message.
+- **R2 checkpoint accounting.** Counters are now commit-driven, matching the
+  policy path: a pre-step only records `pendingCheckpoint = {id, at}`; the budget
+  advances on the host's committed `user/message` for that id, or on
+  reconciliation from `session.deriveMessages()` when that event was lost.
+  A discarded proposal is retried without spending budget; duplicate commits do
+  not double count; `shouldRequestProgress` never proposes while one is pending.
+  Module docs describe the three stages: proposed → committed → answered.
+- **R3 skill diagnostics.** `readSkillBody()` and `installSkill()` are exported;
+  a missing body or a failing `inject`/`skills.register` logs one bounded warning
+  through `ctx.logger?.warn?.()` and never throws into the host.
+- Tests: 23 → **34** (7 checkpoint-accounting, 4 skill failure-mode). Four
+  existing checkpoint tests were adapted to commit through `session/event`; no
+  assertion was weakened.
+- New artifact sha256 `9ea9143238ef92dde61aaedba1e3634b2a0c611d6e19059d186c0121de121c6a`
+  (`lib/index.js` `80908b13…f1b1`). The previously frozen `0.3.0-local.1`
+  artifact `952803b7…` is superseded but still on disk and in tag history.
+
+Open notes for the reviewer:
+1. Reconciliation uses the proposal time (`pending.at`) as `lastReminderAt` when
+   the commit event never arrives; the normal path uses `event.time`.
+2. Reconciliation matches the committed copy by the plugin-generated message id;
+   the event path additionally requires plugin source kind + `purpose`.

@@ -43,9 +43,9 @@ packaged files against the worktree: all `same`.
 
 | ID | Source | Finding | Planned fix |
 | --- | --- | --- | --- |
-| R1 | External review | `npm test` reports `tests 0` and exits 0 in the packaged artifact (`node --test` with no test dir) | Point the script at `test/*.test.js` so a missing suite fails; add CI that runs the real suite |
-| R2 | External review | Checkpoint counters (`lastReminderAt`, `remindersThisTurn`, `silentReminders`) are advanced when a notice is *proposed*, not when committed | Track proposal → commit; reconcile against `session.deriveMessages()`; add regression tests |
-| R3 | External review | `embeddedSkillBody()` / `skills.register()` fail silently | Log a bounded diagnostic through `ctx.logger`; never throw into the host |
+| R1 | External review | `npm test` reports `tests 0` and exits 0 in the packaged artifact (`node --test` with no test dir) | DONE: guard script fails loudly without tests; artifact now ships `test/` so `npm test` runs the real suite |
+| R2 | External review | Checkpoint counters (`lastReminderAt`, `remindersThisTurn`, `silentReminders`) are advanced when a notice is *proposed*, not when committed | DONE: proposal → commit accounting with log reconciliation, 7 regression tests |
+| R3 | External review | `embeddedSkillBody()` / `skills.register()` fail silently | DONE: `readSkillBody`/`installSkill` warn via `ctx.logger` and never throw |
 | R4 | Code review (this round) | `minReportIntervalSeconds` is `max(interval, minReport)` — dead config while ≤ interval | Decide: document exact semantics or remove; must not silently mislead |
 | R5 | Code review (this round) | 3 reminders/turn + 60/120/240 backoff → silence after ~7 min in one turn | Document as known limitation; cover with a test so behavior is intentional |
 | R6 | Code review (this round) | `AGENTS.md` still says app 0.2.207 / DSH 0.2.2-rc.5 and "do not use 0.3.0-rc.1" | Refresh project docs |
@@ -55,7 +55,7 @@ packaged files against the worktree: all `same`.
 ## 4. Phase checklist
 
 - [x] **Phase 0** — freeze baseline, record versions, verify artifact == source, open this plan
-- [ ] **Phase 1** — fix R1–R3 (minimal diffs), add regression tests
+- [x] **Phase 1** — fix R1–R3 (minimal diffs), add regression tests (34/34)
 - [ ] **Phase 2** — full regression run, record command + counts
 - [ ] **Phase 3** — real TokenWorks install/load verification (automated part) + manual behavior checklist
 - [ ] **Phase 4** — README/CHANGELOG/CI/metadata/sensitive-data scan

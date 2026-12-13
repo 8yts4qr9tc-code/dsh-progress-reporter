@@ -10,6 +10,7 @@
   },
   "files": [
     "lib",
+    "test",
     "cordis.patch.yml",
     "README.md",
     "README.en.md",
@@ -25,7 +26,7 @@
   },
   "scripts": {
     "check": "node --check lib/index.js",
-    "test": "node --check lib/index.js && node --test"
+    "test": "node --check lib/index.js && { test -n \"$(ls test/*.test.js 2>/dev/null)\" || { echo 'dsh-progress-reporter: no test/*.test.js in this checkout; run npm test from the source repository' >&2; exit 1; }; } && node --test test/*.test.js"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "4.2.0",
