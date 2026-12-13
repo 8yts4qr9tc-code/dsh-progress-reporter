@@ -11,11 +11,11 @@
 - 新会话创建时注入一段简短的进度沟通规则：复杂任务开始前说明计划，完成有意义阶段、遇到阻塞、计划变化或长时间无可见文字时用 1–3 句话汇报。
 - 静默约 60 秒后，在下一个安全步骤边界请求一次进度汇报；连续静默按 60 → 120 → 240 秒退避，每个用户 turn 最多 3 次。
 - 通过官方 `agent/assistant-stream` 的 `text-delta` 以及最终 `assistant/message` 判断真实用户可见文本；内部 reasoning、工具参数不会重置静默计时。
-- 恢复会话前先检查已持久化历史，已有规则时不重复注入；上下文压缩把规则折叠掉后，才在同一 pre-step 请求中补回，不额外增加模型 step。
+- 恢复会话前先检查已持久化历史，已有规则时不重复注入；上下文压缩把规则折叠掉后，才在下一次请求的 pre-step 中补回，不额外增加模型 step。
 - 默认只作用于主代理，避免多个子代理同时刷屏。
 - 完全本地运行，不联网、不保存会话、不需要 API Key，不自行发起 LLM 请求。
 
-插件只把来源为 `progress-reporter`、形式为 `notice` 的上下文消息排队到官方 pre-step 边界，不伪造用户或 assistant 消息，也不修改 DeepSeek Harness 核心代码。策略消息在界面中显示为可折叠的 injected-context 行；检查点 notice 是模型侧提示，部分构建会把它折叠在上下文里，真正的用户可见输出是模型据此生成的回复。
+插件只投递来源为 `progress-reporter`、形式为 `notice` 的上下文消息，不伪造用户或 assistant 消息，也不修改 DeepSeek Harness 核心代码。启动策略在 `agent/created` 时经 `agent.inject()` 进入下一次模型请求的官方 next-step inbox；进度检查点走 `agent/pre-step` waterfall。策略消息在界面中显示为可折叠的 injected-context 行；检查点 notice 是模型侧提示，部分构建会把它折叠在上下文里，真正的用户可见输出是模型据此生成的回复。
 
 ## 安装
 
@@ -80,7 +80,7 @@ config:
 - 云端服务：无
 - 凭据：无
 - 持久化：无
-- 权限：只读取代理生命周期与流式文本事件，并注入模型可见的进度 notice
+- 权限：读取代理生命周期与流式文本事件；加载时读取自身包内的 `skills/long-running-task/SKILL.md` 并注册为技能；注入模型可见的上下文 notice（进度策略与检查点）
 
 ## 开发
 

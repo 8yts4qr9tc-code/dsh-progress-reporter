@@ -145,14 +145,67 @@ test("visible assistant text ignores reasoning, tool calls and whitespace", () =
   assert.equal(isVisibleStreamChunk({ type: "tool-call-delta", argumentsDelta: "{}" }), false);
 });
 
-test("disabled plugin injects and reminds nothing", async () => {
-  const { created, preStep } = setup({ enabled: false });
+test("disabled plugin injects, reminds and registers nothing", async () => {
+  const { ctx, created, preStep } = setup({ enabled: false });
   const agent = createAgent(createSession());
   await at(0, () => created({ agent }));
   assert.equal(agent.injected.length, 0);
+  assert.deepEqual(ctx.skills.registrations, []);
   const result = await at(1000000, () => preStep(
     { agent, messages: [], signal: { aborted: false }, step: 2, turn: 1 },
     async () => decision([{ source: { kind: "system-prompt" } }]),
+  ));
+  assert.equal(result.messages.length, 1);
+});
+
+test("skill registration survives a deferred inject callback", async () => {
+  const ctx = createCtx();
+  const pending = [];
+  ctx.inject = (names, callback) => {
+    if (names.includes("skills")) pending.push(callback);
+  };
+  apply(ctx, {});
+  assert.equal(ctx.skills.registrations.length, 0);
+  for (const callback of pending) callback(ctx);
+  assert.equal(ctx.skills.registrations.length, 1);
+  assert.equal(ctx.skills.registrations[0].name, "long-running-task");
+  assert.ok(ctx.skills.registrations[0].content.length > 0);
+});
+
+test("assistant/message text resets silence when no stream frame arrived", async () => {
+  const { ctx, created, preStep } = setup();
+  const agent = createAgent(createSession());
+  await at(0, () => created({ agent }));
+  await at(10, () => ctx.emit("session/event", agent.session, {
+    type: "assistant/message",
+    time: 20000,
+    data: { message: { role: "assistant", content: [{ type: "text", text: "phase 1 done" }] } },
+  }));
+  const soon = await at(70000, () => preStep(
+    { agent, messages: [], signal: { aborted: false }, step: 2, turn: 1 },
+    async () => decision(),
+  ));
+  assert.equal(soon.messages.length, 0);
+  const later = await at(90000, () => preStep(
+    { agent, messages: [], signal: { aborted: false }, step: 3, turn: 1 },
+    async () => decision(),
+  ));
+  assert.equal(later.messages.length, 1);
+  assert.equal(later.messages[0].source.summary, "Progress checkpoint requested / 已请求进度汇报");
+});
+
+test("assistant/message without text does not reset silence", async () => {
+  const { ctx, created, preStep } = setup();
+  const agent = createAgent(createSession());
+  await at(0, () => created({ agent }));
+  await at(10, () => ctx.emit("session/event", agent.session, {
+    type: "assistant/message",
+    time: 65000,
+    data: { message: { role: "assistant", content: [{ type: "reasoning", text: "thinking" }] } },
+  }));
+  const result = await at(70000, () => preStep(
+    { agent, messages: [], signal: { aborted: false }, step: 2, turn: 1 },
+    async () => decision(),
   ));
   assert.equal(result.messages.length, 1);
 });

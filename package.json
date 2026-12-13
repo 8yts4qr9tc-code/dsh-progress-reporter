@@ -60,8 +60,9 @@
     "offlineMode": true,
     "apiKeys": [],
     "permissions": [
-      "read agent lifecycle events",
-      "inject model-facing progress checkpoint notices"
+      "read agent lifecycle and assistant-stream events",
+      "read its own bundled skills/long-running-task/SKILL.md at load",
+      "inject model-facing context notices (progress policy and checkpoints)"
     ],
     "jurisdiction": [],
     "retention": "none"

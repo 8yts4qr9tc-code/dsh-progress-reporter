@@ -11,11 +11,11 @@ Target client: **USTC TokenWorks 0.2.207 (bundled DSH 0.2.2-rc.5)**. The package
 - Seeds a short reporting policy when a new session starts: state the plan before complex work, and send 1-3 sentences after meaningful phases, blockers, plan changes, or long silence.
 - Requests a progress update at the next safe pre-step boundary after about 60 seconds without visible assistant text. Consecutive silence backs off 60 → 120 → 240 seconds, at most 3 forced reminders per user turn.
 - Treats only official `agent/assistant-stream` `text-delta` chunks and non-empty text blocks in final `assistant/message` events as user-visible text; reasoning and tool arguments never reset the silence timer.
-- Checks the persisted history before seeding a resumed session, so the policy is not injected twice. After compaction folds the policy away, the next pre-step restores it inside the same request, without an extra model step.
+- Checks the persisted history before seeding a resumed session, so the policy is not injected twice. After compaction folds the policy away, the next request's pre-step restores it, without an extra model step.
 - Excludes subagents by default to avoid noisy concurrent updates.
 - Runs locally with no network calls, storage, credentials, or API keys, and never starts an LLM request on its own.
 
-The plugin only queues a `progress-reporter` `notice` source message for an official pre-step boundary. It does not fabricate user or assistant messages, and it does not modify DeepSeek Harness core code. The policy notice renders as a collapsible injected-context row; checkpoint notices are model-facing context and some builds fold them away — the visible feedback is the model's reply.
+The plugin only delivers `progress-reporter` `notice` context messages. The startup policy enters the official next-step inbox of the next model request through `agent.inject()` at `agent/created`; progress checkpoints go through the `agent/pre-step` waterfall. It does not fabricate user or assistant messages, and it does not modify DeepSeek Harness core code. The policy notice renders as a collapsible injected-context row; checkpoint notices are model-facing context and some builds fold them away — the visible feedback is the model's reply.
 
 ## Install
 
@@ -78,7 +78,7 @@ Restart DSH after changing configuration.
 - Cloud: none
 - Credentials: none
 - Persistence: none
-- Permissions: read agent lifecycle and streaming text events, inject model-facing progress notices
+- Permissions: read agent lifecycle and streaming text events; read its own bundled `skills/long-running-task/SKILL.md` at load and register it as a skill; inject model-facing context notices (progress policy and checkpoints)
 
 ## Development
 
