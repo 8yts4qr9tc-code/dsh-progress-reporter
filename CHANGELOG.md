@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0-local.1 - 2026-12-14
+
+- Target TokenWorks 0.3.1 with DSH 0.3.0-rc.1 and Cordis 4.2.0.
+- Deliver policy on admitted steps, retry discarded proposals, ignore late events after disposal and leave filtered steps empty.
+- Use host-managed background jobs and bounded incremental reads in the bundled skill.
+
 ## 0.2.2-local.1 - 2026-12-13
 
 - Target USTC TokenWorks 0.2.207 / bundled DSH 0.2.2-rc.5 through `engines.dsh: "0.2.2-rc.5"`; remove the legacy `dsh.plugin` / `dsh.kind` manifest fields and keep `dsh.bundle.patch`.

@@ -1,3 +1,37 @@
+# 0.3.0-local.1 · 2026-12-14
+
+词元工坊 Info.plist 的 CFBundleShortVersionString 为 0.3.1。提取的 dsh、agent、llm、session、skill 和 plugin-manager 为 0.3.0-rc.1，Cordis 4.2.0。Node 24.21.0，pnpm 11.28.5。以下结果仅针对本次运行。
+
+- `npm test` 基线 21/21，修复后 23/23。`node --check lib/index.js`、JSON.parse 通过。Node 24 的 `node --test test/` 报 MODULE_NOT_FOUND，改用 `node --test test/*.test.js` 通过 23/23。
+- `npm pack --silent` 生成 dsh-progress-reporter-0.3.0-local.1.tgz，SHA256 `952803b75469d837b181d08bda505c60dd961ad78bfde0b8710f89e0f508c269`。tar 列出 8 文件，解包后与正式安装目录 diff -rq 无差异。
+- 新建独立 HOME、DSH_HOME。下列 CLI 指向从本机应用提取的 dsh/node_modules/@deepseek-ai/dsh/lib/bin.js。未复制配置或密钥。临时 --patch 探针向 llm.registerAdapter 注册本地脚本，驱动真实 AgentLoop、持久化、压缩、Goal、工具与技能服务。模型文本和摘要为测试输入，未请求在线模型。探针仅覆盖隔离 dsh-base，未启动生产 Desktop。
+
+```sh
+node "$CLI" --version
+node "$CLI" plugin --profile audit add "$NEW" --offline
+node "$CLI" audit --dump-config
+node "$CLI" audit --patch "$T/probe.yml"
+node "$CLI" audit --patch "$T/off.yml" --patch "$T/probe.yml"
+node "$CLI" plugin --profile audit remove dsh-progress-reporter
+node "$CLI" plugin --profile audit add "$OLD" --offline
+```
+
+|实测项|结果|
+|---|---|
+|安装、启用、回滚|旧包被拒并恢复原状态。新包正式安装，dump-config 显示 true/60/30/3/2/false。再装旧包被拒，自动恢复新版，重新启动可加载。未用豁免|
+|会话与 Skill|首次请求只有一条 policy，来源 progress-reporter，与 user 分开。dispose 后 agents.resume 再运行仍为 1。skills.get 命中 long-running-task|
+|压缩、隔离、取消|compactNow 返回 true，下一请求 compact-checkpoint 后只有 1 条 policy。origin=subagent 无策略。流中 cancel(user) 得到 aborted，直至下一次输入没有新增提示|
+|时间与文本|真实 job_list 工具步骤，测试时钟推进约 60/119/1/240/500/60 秒，累计检查点 0/1/1/2/3/3/3。另一次插入可见文本后约 60 秒恢复提醒，累计 0/1/1/2。非墙钟长测|
+|后台 Bash|外层沙箱初次阻止 sandbox-exec，获准在外层运行隔离宿主后，宿主沙箱执行 echo phase-one、sleep 2、echo phase-two。job_output 等待 500 ms 得 phase-one / running，测试适配器据此发出文字，下一次读到 phase-two / completed / exit 0|
+|Goal|上限 2，观察到两轮 goal 输入，单条策略，达到上限 blocked，再由测试调用 complete 成功|
+|禁用、卸载|enabled=false 覆盖或正式 remove 后重新启动，技能查询未命中且无策略。remove 不接受 --offline，去掉参数后成功。重装最终包后两者恢复|
+
+NOT VERIFIED：生产配置、界面渲染、真实模型汇报质量、单次长阻塞调用和热卸载中的会话。临时探针随隔离目录清理，以上是执行记录，仓库只保留单元测试。
+
+---
+
+以下原样保留旧版记录，版本、路径和命令不适用于 0.3。
+
 # Test Report — dsh-progress-reporter 0.2.2-local.1
 
 Status: **unit tests + isolated real-host integration executed; Desktop production
