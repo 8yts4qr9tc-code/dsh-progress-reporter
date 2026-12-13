@@ -6,10 +6,12 @@ Only executed evidence is recorded; anything not run is `NOT VERIFIED`.
 
 Environment: TokenWorks 0.3.1 (Info.plist), bundled DSH 0.3.0-rc.1
 (`dsh --version` through `ELECTRON_RUN_AS_NODE`), Cordis 4.2.0, Node v24.21.0,
-npm 11.19.0, pnpm 11.28.5, macOS 27.2.1. Artifact under test:
-`dsh-progress-reporter-0.3.0-local.1.tgz`
-sha256 `9ea9143238ef92dde61aaedba1e3634b2a0c611d6e19059d186c0121de121c6a`
+npm 11.19.0, pnpm 11.28.5, macOS 27.2.1. Artifact under test (release candidate):
+`dsh-progress-reporter-0.3.0-rc.1.tgz`
+sha256 `e2d3f7b3cfaf90cc0f83035cf564011f9a767f48dc8c2d6f1fcc84d5ee35f0ae`
 (`lib/index.js` `80908b13ebbb790949ee5fd281fcf7c5f09731ca5056995ccd54571516aef1b1`).
+The earlier `0.3.0-local.1` build (`9ea91432…`) contains the same code and is
+superseded only by the version string.
 
 ## 1. Unit / contract suite
 
@@ -60,6 +62,17 @@ Isolated `HOME=/tmp/rel-home2`, `DSH_HOME=/tmp/rel-home2/.dsh`; CLI =
 | `--profile rel2 --dump-config` | `id: progress-reporter` with `enabled:true, intervalSeconds:60, minReportIntervalSeconds:30, maxRemindersPerTurn:3, backoffMultiplier:2, includeSubagents:false` |
 | `--patch /tmp/off.yml` (`enabled: false`) | composed entry shows `enabled: false` |
 | `plugin --profile rel2 remove dsh-progress-reporter` | removed; `--dump-config` has 0 `progress-reporter` references |
+
+Final `0.3.0-rc.1` artifact, same isolated-CLI procedure (`HOME=/tmp/rc-home`):
+
+| Step | Result |
+| --- | --- |
+| extract tgz and `npm test` inside `package/` | 34/34, exit 0 |
+| `plugin --profile rc add <rc.1 tgz> --offline` | installed; `+ dsh-progress-reporter 0.3.0-rc.1`; gate passed, no exemption |
+| `npm test` in `profiles/rc/node_modules/dsh-progress-reporter` | 34/34, exit 0 |
+| `--profile rc --dump-config` | entry with `enabled:true` and the six config keys |
+| `plugin --profile rc remove dsh-progress-reporter` | removed; 0 `progress-reporter` references |
+
 
 ## 4. NOT VERIFIED in this round
 
@@ -115,7 +128,7 @@ Artifact under test (final, rebuilt after the last code change):
 
 - Package: `dsh-progress-reporter-0.2.2-local.1.tgz`
 - Absolute path:
-  `/Users/linlinlin/projects/dsh-progress-reporter-v0.2.2/dsh-progress-reporter-0.2.2-local.1.tgz`
+  `$HOME/projects/dsh-progress-reporter-v0.2.2/dsh-progress-reporter-0.2.2-local.1.tgz`
 - SHA256: `3f623a6b37b94f0544e4a0ccfe7b1c0826d93343e0c0ac8fac8f49a26576215c`
 - Git commit: `ce4f422` (tag `v0.2.2-local.1`)
 - 8 files: `LICENSE`, `lib/index.js`, `package.json`, `CHANGELOG.md`,
@@ -137,7 +150,7 @@ Artifact under test (final, rebuilt after the last code change):
 
 ## Unit tests
 
-`npm test` in `/Users/linlinlin/projects/dsh-progress-reporter-v0.2.2`:
+`npm test` in `$HOME/projects/dsh-progress-reporter-v0.2.2`:
 
 - `node --check lib/index.js`: clean.
 - `node --test`: **21/21 pass**, ~43 ms.
@@ -162,7 +175,7 @@ cd /tmp/dsh-home-audit/profiles/headless-tw
 # package.json dependencies: "dsh-progress-reporter": "file:<abs path>/dsh-progress-reporter-0.2.2-local.1.tgz"
 # dsh.profile.bundles already lists "dsh-progress-reporter"
 rm -rf node_modules/dsh-progress-reporter node_modules/.pnpm/dsh-progress-reporter*
-PATH="/Users/linlinlin/.local/bin:$PATH" pnpm install --no-frozen-lockfile
+PATH="$HOME/.local/bin:$PATH" pnpm install --no-frozen-lockfile
 ```
 
 Result: pnpm `+ dsh-progress-reporter 0.2.2-local.1`, exit 0, **no compatibility

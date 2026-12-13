@@ -7,7 +7,7 @@
 - Confirmed the running host profile
   `~/Library/Application Support/tokenworks-desktop-harness/profiles/desktop`;
   plugin not installed there or in `~/.dsh/profiles/*`. Production untouched.
-- Repo clean at `e0be531`; worktree `/Users/linlinlin/projects/dsh-progress-reporter-v0.2.2`,
+- Repo clean at `e0be531`; worktree `$HOME/projects/dsh-progress-reporter-v0.2.2`,
   branch `local/tokenworks-progress-v0.2.2`.
 - Audit report copied to `docs/audit-report.md`; 0.3.0-only findings marked obsolete.
 - Plan, AGENTS.md, test/review docs created; baseline tag planned.
@@ -84,7 +84,7 @@ cost), `CHANGELOG.md`.
 
 - Verified host: TokenWorks `0.3.1`, bundled DSH `0.3.0-rc.1`, Cordis 4.2.0,
   Node `v24.21.0`, npm `11.19.0`, pnpm `11.28.5`, macOS 27.2.1.
-- Real project = worktree `/Users/linlinlin/projects/dsh-progress-reporter-v0.3`,
+- Real project = worktree `$HOME/projects/dsh-progress-reporter-v0.3`,
   branch `local/tokenworks-progress-v0.3.0`, clean at `d22e8df`, tag
   `v0.3.0-local.1`. The Documents clone still has the old 0.2.2 branch checked out;
   it is not the 0.3 source.
@@ -159,3 +159,27 @@ Open notes for the reviewer:
   rendering or real-model run is claimed. `docs/manual-acceptance.md` now carries
   the exact 5–10 minute, GPU-free task (five 60 s phases, `run_in_background` +
   `job_output`) and Pass/Fail table for checks A–F.
+
+## 2026-12-14 — Phase 4 (release preparation)
+
+- Version bumped to `0.3.0-rc.1` (`package.json`, `package-lock.json`); tarball
+  rebuilt as `dsh-progress-reporter-0.3.0-rc.1.tgz`
+  sha256 `e2d3f7b3cfaf90cc0f83035cf564011f9a767f48dc8c2d6f1fcc84d5ee35f0ae`;
+  `SHA256SUMS` reduced to the one current artifact (older rows pointed at
+  gitignored files that no longer exist).
+- Artifact re-verified end to end: extracted `npm test` 34/34; real plugin-manager
+  install in `/tmp/rc-home`; installed package `npm test` 34/34; `--dump-config`
+  shows the six keys; `remove` leaves 0 references.
+- README.md / README.en.md rewritten with the nine required sections (problem,
+  features, install, verified host record, configuration, internals, limitations,
+  FAQ, upstream attribution).
+- CHANGELOG has the `0.3.0-rc.1` entry; AGENTS.md refreshed for TokenWorks 0.3.1 /
+  DSH 0.3.0-rc.1; `.github/workflows/ci.yml` added (Node 22/24, tests, pack list).
+- Publication hygiene: personal absolute paths in tracked docs rewritten to
+  `$HOME`; no API keys/tokens/emails found in the working tree or in a
+  `git rev-list --all` pattern scan. `docs/audit-report.md` carries a historical
+  header; its findings target the 0.2.2 line.
+- Note: the earlier local tarballs (`0.3.0-local.1` `952803b7…` and the superseded
+  build `9ea91432…`, plus `0.2.2-local.1` `3f623a6b…`) were deleted by the rebuild
+  step (`rm -f *.tgz`). They are gitignored and were never committed; rollback
+  remains possible from tag `v0.3.0-local.1` or the installed plugin copy.

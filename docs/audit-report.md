@@ -1,3 +1,7 @@
+> Historical: this is the independent audit of the earlier 0.2.2 line, kept for
+> provenance. Absolute paths were rewritten to `$HOME` for publication; findings
+> apply to that line, not to `0.3.0-rc.1`. Current state: `docs/release-audit.md`.
+
 # DSH Progress Reporter v0.3.0 独立技术审核报告
 
 - 审核对象：`dsh-progress-reporter` 插件对 DeepSeek Harness v0.3.0 的适配
@@ -12,7 +16,7 @@
 存在未解决的 P1 问题：
 
 1. **P1-1**：`package.json` 的 `peerDependencies` 仍锁在 `^0.2.2-rc.5`，被 DSH 0.3.0-rc.1 的兼容性门禁拒绝安装。
-2. **P1-2**：工作区 `/Users/linlinlin/projects/dsh-progress-reporter v0.3.0` 为空；磁盘上唯一的插件仓库仍是 `local/dsh-0.2.2-rc.5` 分支、版本 `0.2.1-local.1`，不存在 v0.3.0 的代码、分支、标签或交付物。
+2. **P1-2**：工作区 `$HOME/projects/dsh-progress-reporter v0.3.0` 为空；磁盘上唯一的插件仓库仍是 `local/dsh-0.2.2-rc.5` 分支、版本 `0.2.1-local.1`，不存在 v0.3.0 的代码、分支、标签或交付物。
 3. **P1-3**：README 声明的扩展点与最低版本错误（`agent/session-start`、`0.1.0-rc.7`），与实现（`agent/created`）和实际运行时（0.3.0-rc.1）不一致。
 
 **兼容性状态：未确认。** 本次审核只完成了静态 API 对照和 mock 单元测试；没有在 DSH 0.3.0-rc.1 的真实宿主或 Desktop 中成功安装并运行该插件。按审核要求，不得将兼容性标记为“已确认”。
@@ -29,11 +33,11 @@
 | 审核目标运行时 | `0.3.0-rc.1`（DeepSeek Harness.app） | `/Applications/DeepSeek Harness.app` 版本 `0.3.0-rc.1`；其 app.asar 内 `dsh/package.json` 版本 `0.3.0-rc.1` |
 | 官方 0.2.2 源码 | 从 app.asar 静态提取到 `/tmp/dsh022` | 提取后的 `dsh-agent/package.json`、`dsh-app-boot/package.json` 均为 `0.2.2-rc.5` |
 | 官方 0.3.0 源码 | 从 app.asar 静态提取到 `/tmp/dsh030` | `dsh-app-boot/package.json` 为 `0.3.0-rc.1` |
-| 插件代码位置 | `/Users/linlinlin/Documents/deepseek-harness/plugins/dsh-progress-reporter` | 不在本会话工作区内 |
+| 插件代码位置 | `$HOME/Documents/deepseek-harness/plugins/dsh-progress-reporter` | 不在本会话工作区内 |
 | 插件 Git 状态 | 分支 `local/dsh-0.2.2-rc.5`，HEAD `e0be531`，工作树干净 | `git branch -a`、`git log --oneline -3` |
 | 插件版本 | `0.2.1-local.1` | `package.json:3` |
 | 插件 peerDependencies | dsh-agent/llm/session 均为 `^0.2.2-rc.5` | `package.json:30-35` |
-| 本会话工作区 | 空目录，无 `.git`、无源码、无 `docs/` | `ls -la "/Users/linlinlin/projects/dsh-progress-reporter v0.3.0"`（审核开始时） |
+| 本会话工作区 | 空目录，无 `.git`、无源码、无 `docs/` | `ls -la "$HOME/projects/dsh-progress-reporter v0.3.0"`（审核开始时） |
 | README 声明的最低版本 | `0.1.0-rc.7` | `README.md:57` |
 | README 声明的挂载事件 | `agent/session-start` | `README.md:51` |
 | 真实测试结果 | `npm test`：Node v24.21.0，9 个用例全部通过，约 40 ms | 在插件仓库实际执行 |
@@ -139,7 +143,7 @@ cd /tmp/dsh030 && node -e "const s=require('./semver'); console.log(s.satisfies(
 
 **证据位置**
 
-- 审核开始时 `ls -la "/Users/linlinlin/projects/dsh-progress-reporter v0.3.0"`：
+- 审核开始时 `ls -la "$HOME/projects/dsh-progress-reporter v0.3.0"`：
 
   ```text
   total 0
@@ -174,7 +178,7 @@ cd /tmp/dsh030 && node -e "const s=require('./semver'); console.log(s.satisfies(
 
 **修改建议**
 
-1. 在 `/Users/linlinlin/projects/dsh-progress-reporter v0.3.0` 初始化仓库或把现有仓库迁入，建立 `local/dsh-0.3.0-rc.1` 分支。
+1. 在 `$HOME/projects/dsh-progress-reporter v0.3.0` 初始化仓库或把现有仓库迁入，建立 `local/dsh-0.3.0-rc.1` 分支。
 2. 在 0.2.2 分支的基础上完成 0.3.0 适配（见 P1-1、P1-3），版本号改为 `0.3.0`（或 `0.3.0-local.1`），更新 CHANGELOG / README / FORK-NOTES。
 3. 打 tag（例如 `v0.3.0`），保留 0.2.2 分支作为回滚线；在 FORK-NOTES 写明回滚命令。
 4. 用 DSH 0.3.0-rc.1 真实安装并跑一次会话，留下日志/截图作为验收证据。
@@ -182,8 +186,8 @@ cd /tmp/dsh030 && node -e "const s=require('./semver'); console.log(s.satisfies(
 **复现方法**
 
 ```bash
-ls -la "/Users/linlinlin/projects/dsh-progress-reporter v0.3.0"   # 空
-cd /Users/linlinlin/Documents/deepseek-harness/plugins/dsh-progress-reporter
+ls -la "$HOME/projects/dsh-progress-reporter v0.3.0"   # 空
+cd $HOME/Documents/deepseek-harness/plugins/dsh-progress-reporter
 git branch -a          # 只有 local/dsh-0.2.2-rc.5 / main
 git tag                # 只有 v0.1.0 v0.1.1 v0.2.0
 grep -m1 '"version"' package.json   # 0.2.1-local.1
@@ -224,7 +228,7 @@ grep -m1 '"version"' package.json   # 0.2.1-local.1
 **复现方法**
 
 ```bash
-cd /Users/linlinlin/Documents/deepseek-harness/plugins/dsh-progress-reporter
+cd $HOME/Documents/deepseek-harness/plugins/dsh-progress-reporter
 sed -n '51p;57p' README.md
 grep -rn "agent/session-start" /tmp/dsh022 /tmp/dsh030 --include=*.ts   # 无命中
 grep -n "agent/created" lib/index.js
@@ -421,7 +425,7 @@ grep -rn "progress" /tmp/dsh030/dsh-session/src/types.ts /tmp/dsh030/dsh-agent/s
 **复现方法**
 
 ```bash
-cd /Users/linlinlin/Documents/deepseek-harness/plugins/dsh-progress-reporter
+cd $HOME/Documents/deepseek-harness/plugins/dsh-progress-reporter
 npm test                                   # 9 pass
 grep -n "reject\|aborted\|resume\|compact\|includeSubagents: true" test/progress-reporter.test.js
 # 仅 includeSubagents 默认 false 用例，无 reject/abort/resume/compact 覆盖
@@ -708,8 +712,8 @@ console.log(target.injected.length); // 1，期望 0
 
 ```bash
 # 1. 版本与工作区
-ls -la "/Users/linlinlin/projects/dsh-progress-reporter v0.3.0"
-cd /Users/linlinlin/Documents/deepseek-harness/plugins/dsh-progress-reporter
+ls -la "$HOME/projects/dsh-progress-reporter v0.3.0"
+cd $HOME/Documents/deepseek-harness/plugins/dsh-progress-reporter
 git branch -a && git tag && git status --short
 grep -m1 '"version"' package.json                    # 0.2.1-local.1
 
@@ -724,7 +728,7 @@ sed -n '626p' dsh-plugin-manager/src/index.ts
 grep -n "installation rejected" ~/.dsh/profiles/desktop/.plugin-manager/logs/operation-oT9Oug/pnpm.log
 
 # 4. 测试
-cd /Users/linlinlin/Documents/deepseek-harness/plugins/dsh-progress-reporter
+cd $HOME/Documents/deepseek-harness/plugins/dsh-progress-reporter
 npm test
 grep -n "function harness" test/progress-reporter.test.js   # 只有 ctx.on mock
 
@@ -748,15 +752,15 @@ grep -n "startsRequestSeries" /tmp/dsh030/dsh-agent/src/runtime-types.ts /tmp/ds
 
 | 证据 | 位置 |
 | --- | --- |
-| 插件 apply / 事件注册 / 注入逻辑 | `/Users/linlinlin/Documents/deepseek-harness/plugins/dsh-progress-reporter/lib/index.js:101-157` |
+| 插件 apply / 事件注册 / 注入逻辑 | `$HOME/Documents/deepseek-harness/plugins/dsh-progress-reporter/lib/index.js:101-157` |
 | notice 结构与 kind/form | 同上 `:75-98` |
 | 子代理判定 | 同上 `:66-68` |
 | 静默判定 | 同上 `:70-75` |
-| 插件 package.json（版本/peer/dsh 字段） | `/Users/linlinlin/Documents/deepseek-harness/plugins/dsh-progress-reporter/package.json:3,19-35` |
-| README 错误事件与版本 | `/Users/linlinlin/Documents/deepseek-harness/plugins/dsh-progress-reporter/README.md:51,57` |
-| FORK-NOTES 目标版本与回滚 | `/Users/linlinlin/Documents/deepseek-harness/plugins/dsh-progress-reporter/FORK-NOTES.md` |
-| 单测 harness（纯 mock） | `/Users/linlinlin/Documents/deepseek-harness/plugins/dsh-progress-reporter/test/progress-reporter.test.js:10-24` |
-| Git 分支/提交 | `git -C /Users/linlinlin/Documents/deepseek-harness/plugins/dsh-progress-reporter log --oneline -3` |
+| 插件 package.json（版本/peer/dsh 字段） | `$HOME/Documents/deepseek-harness/plugins/dsh-progress-reporter/package.json:3,19-35` |
+| README 错误事件与版本 | `$HOME/Documents/deepseek-harness/plugins/dsh-progress-reporter/README.md:51,57` |
+| FORK-NOTES 目标版本与回滚 | `$HOME/Documents/deepseek-harness/plugins/dsh-progress-reporter/FORK-NOTES.md` |
+| 单测 harness（纯 mock） | `$HOME/Documents/deepseek-harness/plugins/dsh-progress-reporter/test/progress-reporter.test.js:10-24` |
+| Git 分支/提交 | `git -C $HOME/Documents/deepseek-harness/plugins/dsh-progress-reporter log --oneline -3` |
 | 安装拒绝日志 | `~/.dsh/profiles/desktop/.plugin-manager/logs/operation-oT9Oug/pnpm.log:15-16` |
 | 0.3.0 兼容性门禁 | `/tmp/dsh030/dsh-app-boot/src/plugin-compatibility.ts:55-72,94-101` |
 | 0.3.0 安装抛错 | `/tmp/dsh030/dsh-plugin-manager/src/index.ts:626` |

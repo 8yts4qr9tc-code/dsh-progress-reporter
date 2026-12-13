@@ -12,7 +12,7 @@ Baseline: `e0be531` (v0.2.1-local.1). Dev branch: `local/tokenworks-progress-v0.
   none is installed in `~/.dsh/profiles/*`. The repo version is the only copy.
 - `~/.dsh` belongs to the separate 0.3.0-rc.1 installation. Out of scope.
 - Repo clean at `e0be531`; worktree created at
-  `/Users/linlinlin/projects/dsh-progress-reporter-v0.2.2`.
+  `$HOME/projects/dsh-progress-reporter-v0.2.2`.
 - Prior audit copied to `docs/audit-report.md` (sha256 prefix `4d83ebe9`).
   Its P1-1/P1-2 (0.3.0 deliverable) are obsolete; P1-3 and all P2/P3 are
   re-verified against 0.2.2-rc.5 before being kept or dropped.

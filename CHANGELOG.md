@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.0-rc.1 - 2026-12-14
+
+First release candidate for the public repository.
+
+- Checkpoint accounting is commit-driven: a pre-step only proposes, the budget
+  advances when the host commits the notice (or the derived log confirms it).
+  Cancelled or dropped proposals are retried without spending the per-turn cap.
+- Policy and checkpoint each have one bounded, diagnosable path: skill loading and
+  registration failures log one warning through `ctx.logger` and never throw.
+- `npm test` fails loudly when no test file is present instead of reporting
+  `tests 0` success; the tarball now ships `test/`, so `npm test` inside the
+  installed package runs the real suite (34 cases).
+- Added GitHub Actions CI (Node 22 and 24, unit tests, pack listing).
+- README.md and README.en.md rewritten: problem, features, install, verified
+  host record, configuration semantics, internals, limitations, FAQ, upstream
+  attribution.
+- Artifact: `dsh-progress-reporter-0.3.0-rc.1.tgz` (hash in `SHA256SUMS`).
+
 ## 0.3.0-local.1 - 2026-12-14
 
 - Target TokenWorks 0.3.1 with DSH 0.3.0-rc.1 and Cordis 4.2.0.

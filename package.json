@@ -1,6 +1,6 @@
 {
   "name": "dsh-progress-reporter",
-  "version": "0.3.0-local.1",
+  "version": "0.3.0-rc.1",
   "description": "Codex-style, time- and milestone-oriented progress updates for long-running DeepSeek Harness agents.",
   "type": "module",
   "main": "./lib/index.js",

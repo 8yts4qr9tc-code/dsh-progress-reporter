@@ -22,7 +22,7 @@
 3. 安装路径（按实际构建结果替换版本号）：
 
    ```text
-   /Users/linlinlin/projects/dsh-progress-reporter-v0.3/dsh-progress-reporter-0.3.0-rc.1.tgz
+   $HOME/projects/dsh-progress-reporter-v0.3/dsh-progress-reporter-0.3.0-rc.1.tgz
    ```
 
 ## A. 安装与加载（对应发布要求 1、2）

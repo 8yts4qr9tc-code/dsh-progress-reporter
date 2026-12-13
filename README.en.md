@@ -2,28 +2,59 @@
 
 [中文](README.md)
 
-Adds Codex-style progress communication to long-running DeepSeek Harness tasks: updates follow elapsed time and meaningful work states, never a mechanical tool-call count.
+Codex-style progress communication for long-running DeepSeek Harness tasks: updates follow **elapsed time** and **meaningful work states**, never a mechanical tool-call count.
 
-Target client: **USTC TokenWorks 0.3.1 (bundled DSH 0.3.0-rc.1)**. The package declares `engines.dsh = "0.3.0-rc.1"`; DSH's install compatibility check rejects any other runtime version.
+## 1. Problem it solves
 
-## Features
+DSH stays silent during long work. A build, a training run, or a chain of tool calls can take minutes while the transcript shows nothing, and the user cannot tell "stuck" from "working". Forcing a report every N tool calls is the opposite failure: routine steps get chopped into noise.
 
-- Seeds a short reporting policy when a new session starts: state the plan before complex work, and send 1-3 sentences after meaningful phases, blockers, plan changes, or long silence.
-- Requests a progress update at the next safe pre-step boundary after about 60 seconds without visible assistant text. Consecutive silence backs off 60 → 120 → 240 seconds, at most 3 forced reminders per user turn.
-- Treats only official `agent/assistant-stream` `text-delta` chunks and non-empty text blocks in final `assistant/message` events as user-visible text; reasoning and tool arguments never reset the silence timer.
-- Checks the persisted history before seeding a resumed session, so the policy is not injected twice. After compaction folds the policy away, the very next pre-step (inside the same request) restores it, without an extra model step.
-- Excludes subagents by default to avoid noisy concurrent updates.
-- Runs locally with no network calls, storage, credentials, or API keys, and never starts an LLM request on its own.
+This plugin does one thing: at a safe step boundary it reminds the model to report, and gives it a policy worth following long-term. It never writes the report, never fabricates progress, and never starts an extra model request.
 
-The plugin checks derived history at agent creation and adds a context notice to an admitted step. A committed policy survives resume. Compaction can trigger a replacement on the next request.
+## 2. Features
 
-## Install 0.3.0-local.1
+- **One-time policy** seeded into the first admitted request of a session (plan, phases, blockers, plan changes, 1-3 sentences after long silence).
+- **Silence checkpoints** after roughly 60 s without user-visible text, at the next step boundary; consecutive silence backs off 60 → 120 → 240 s, at most 3 forced reminders per user turn.
+- **Real visible text only**: official `agent/assistant-stream` `text-delta` chunks and non-empty text blocks in `assistant/message` reset the timer; reasoning and tool arguments never do.
+- **Resume dedupe**: derived history is checked before seeding a resumed session; if compaction folded the policy away it is restored inside the same pre-step request, with no extra model step.
+- **Commit-driven accounting**: a proposed checkpoint consumes budget only when the host commits it to the session log (or the derived log confirms it); cancelled or dropped proposals are retried for free.
+- **Main agents only by default**, so concurrent subagents do not flood the conversation.
+- **Bundled `long-running-task` skill** teaching `run_in_background` plus `job_list`/`job_output` instead of guessing.
+- **Fully local**: no network, no storage outside the session, no API keys, no LLM request of its own.
 
-In TokenWorks open Plugins → Add plugin → Install third-party plugin. Paste the absolute path of `dsh-progress-reporter-0.3.0-local.1.tgz`. Check the version, enable it and restart if prompted. Keep the local archive. On a compatibility warning stop and check the bundled runtime. Remove the package in Plugins to roll back to the unmodified host. The previous package requires its original runtime.
+## 3. Install
 
-## Configuration
+Target client: **USTC TokenWorks 0.3.1 (bundled DSH 0.3.0-rc.1, Cordis 4.2.0)**.
 
-Defaults live in `cordis.patch.yml`:
+1. Open Plugins → Add plugin → Install third-party plugin.
+2. Paste the absolute path of `dsh-progress-reporter-0.3.0-rc.1.tgz`.
+3. Check name/version, enable, restart when prompted.
+4. The host enforces `engines.dsh = "0.3.0-rc.1"`; other runtimes are rejected. Do **not** grant a version exemption to bypass it.
+
+Rollback: remove the package in Plugins and restart. No host files are modified.
+
+## 4. Supported host and verification record
+
+| Item | Value |
+| --- | --- |
+| Target host | TokenWorks 0.3.1 |
+| Bundled DSH | 0.3.0-rc.1 |
+| Cordis | 4.2.0 |
+| Node | 22.19+ or 24+ (tested on 24.21.0) |
+| Platform | macOS (arm64) |
+
+Verified (executed, recorded in `docs/test-report.md`):
+
+- 34/34 unit and contract tests (`npm test`, Node 24.21.0).
+- Real plugin manager install of this tarball in an isolated HOME: compatibility gate passed without an exemption; `--dump-config` expands the six keys; `enabled:false` overlay applies; `remove` leaves no entry.
+- `npm test` inside the installed package is also 34/34 (the tarball ships `test/`).
+
+**Not verified**: Desktop UI rendering, live model cadence, resume/compaction on the production profile, hot unload. Those need the manual checklist in `docs/manual-acceptance.md`.
+
+The old 0.2.2 line (tag `v0.2.2-local.1`) only supports TokenWorks 0.2.207 / DSH 0.2.2-rc.5. Do not mix them.
+
+## 5. Configuration
+
+Defaults live in `cordis.patch.yml`; restart DSH after changes:
 
 ```yaml
 config:
@@ -35,24 +66,75 @@ config:
   includeSubagents: false
 ```
 
-| Option | Meaning |
-|---|---|
-| `enabled` | Enable the plugin (default `true`) |
-| `intervalSeconds` | First silence reminder; 15-3600 seconds, default 60 |
-| `minReportIntervalSeconds` | Minimum gap between reminders; 5-3600 seconds, default 30 |
-| `maxRemindersPerTurn` | Forced reminders per user turn; 1-10, default 3 |
-| `backoffMultiplier` | Silence backoff factor; 1-4, default 2 |
-| `includeSubagents` | Also remind subagents; default `false` |
+| Option | Meaning | Range / default |
+| --- | --- | --- |
+| `enabled` | Enable the plugin | `true` |
+| `intervalSeconds` | First silence reminder | 15-3600, default 60 |
+| `minReportIntervalSeconds` | Floor for the reminder gap (see below) | 5-3600, default 30 |
+| `maxRemindersPerTurn` | Forced reminders per user turn | 1-10, default 3 |
+| `backoffMultiplier` | Silence backoff factor | 1-4, default 2 |
+| `includeSubagents` | Also remind subagents | `false` |
 
-Restart DSH after changing configuration.
+Actual wait: `delay = max(intervalSeconds, minReportIntervalSeconds) × backoffMultiplier ^ silentReminders`. So `minReportIntervalSeconds` only matters when it is larger than `intervalSeconds` (default 30 < 60 is effectively unset).
 
+## 6. How it works
 
-## Limits
+The plugin listens to public host events and never edits the host:
 
-A blocking call cannot report until it returns. Use bash with `run_in_background: true` where available. Check the returned job with bounded `job_output` reads. Notices consume context and normal polling and replies can incur model charges. Goal continuations share the current reminder budget while the agent lives. Reloading resets in-memory counters. The host can persist notices. The plugin has no separate storage or network client.
+| Event | Role |
+| --- | --- |
+| `agent/created` | Record agent/session, inspect derived history for an existing policy, set the pending flag |
+| `agent/pre-step` (waterfall) | Add the policy or checkpoint to an admitted request; untouched for `reject`, aborted, or filtered-to-empty steps; other `PreStepDecision` fields are preserved |
+| `agent/assistant-stream` | Count only `text-delta` as visible text |
+| `session/event` | Confirm notices really committed (`user/message`); reset silence on visible `assistant/message`; re-check the policy on `compaction/end` |
+| `agent/disposed` | Drop per-agent memory |
 
-Desktop UI and live model adherence remain unverified. Run `npm test` for local checks.
+Injected messages use `source.kind = progress-reporter` and `form = notice`, rendered as a collapsible context row, **not** a user bubble.
+
+A checkpoint has three stages: **proposed** (placed in the decision) → **committed** (written to the session log, budget +1) → **answered** (visible text resets silence and backoff). Cancelled or dropped proposals are retried without spending budget.
+
+## 7. Known limitations
+
+- **No mid-call updates**: a single blocking tool call or model request cannot be interrupted. Use `run_in_background: true` with `job_output` polling.
+- **Three reminders per turn**: with 60/120/240 backoff the forced reminders stop after roughly 7 minutes in one turn; after that the model has to follow the policy text itself.
+- **Token cost**: about 250-300 tokens for the policy, 130-180 per checkpoint. The plugin adds no model requests; the replies it prompts are ordinary conversation cost.
+- **Report content is the model's**: the plugin only controls timing and policy; quality and latency vary.
+- **Exact version only**: `engines.dsh` is a pinned value; a host upgrade needs a new verified release.
+- **Subagents excluded by default**: enabling them costs context and budget per subagent whose output may not even be user-visible.
+
+## 8. FAQ
+
+**Why is there no progress bar?**
+The plugin ships no UI. It injects one context notice and asks the model to speak. Visibility depends on the model following the policy.
+
+**Why was there no update during that long command?**
+It ran inside a single tool call. Use `run_in_background`, or split it into shorter commands.
+
+**Will it duplicate the policy after a restart?**
+No. Derived history is checked at `agent/created`; a resumed session already has it. Only compaction that really removes it restores one copy inside the next request.
+
+**Does it cost extra?**
+It makes no model requests itself. The cost is the 1-3 sentences the model writes when prompted (at most three per turn).
+
+**Does it support other DSH versions?**
+No. `engines.dsh = "0.3.0-rc.1"` and the install gate rejects other runtimes, so an unverified host cannot degrade silently.
+
+**Can I turn it off?**
+Yes: `enabled: false` or uninstall. After a restart it injects nothing and registers no skill.
+
+## 9. Original project and thanks
+
+- Original project: `dsh-progress-reporter` — <https://github.com/baiyuscc13724-max/dsh-progress-reporter>
+- The original Codex-style design is the foundation of this plugin; the MIT license and copyright notice are kept in `LICENSE`.
+- This repository is the local USTC TokenWorks 0.3.1 adaptation line (`0.3.0-rc.1`); it is not interchangeable with the upstream 0.1/0.2 lines.
+
+## Development
+
+```sh
+npm test          # 34 cases, no dependencies to install
+npm pack          # builds dsh-progress-reporter-0.3.0-rc.1.tgz
+```
 
 ## License
 
-MIT
+MIT, see `LICENSE`.
