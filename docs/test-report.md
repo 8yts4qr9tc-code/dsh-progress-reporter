@@ -10,7 +10,7 @@ Artifact under test (final, rebuilt after the last code change):
 - Package: `dsh-progress-reporter-0.2.2-local.1.tgz`
 - Absolute path:
   `/Users/linlinlin/projects/dsh-progress-reporter-v0.2.2/dsh-progress-reporter-0.2.2-local.1.tgz`
-- SHA256: `d0eb20e69086aea870d4279dd718002824833d9a81fb6b43ef6ae242e10c4877`
+- SHA256: `3f623a6b37b94f0544e4a0ccfe7b1c0826d93343e0c0ac8fac8f49a26576215c`
 - Git commit: `ce4f422` (tag `v0.2.2-local.1`)
 - 8 files: `LICENSE`, `lib/index.js`, `package.json`, `CHANGELOG.md`,
   `README.md`, `README.en.md`, `skills/long-running-task/SKILL.md`,
