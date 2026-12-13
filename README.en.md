@@ -15,19 +15,23 @@ Target client: **USTC TokenWorks 0.2.207 (bundled DSH 0.2.2-rc.5)**. The package
 - Excludes subagents by default to avoid noisy concurrent updates.
 - Runs locally with no network calls, storage, credentials, or API keys, and never starts an LLM request on its own.
 
-The plugin only queues a `progress-reporter` `notice` source message for an official pre-step boundary. It does not fabricate user or assistant messages, and it does not modify DeepSeek Harness core code. The notice renders as a collapsible injected-context row in the chat UI.
+The plugin only queues a `progress-reporter` `notice` source message for an official pre-step boundary. It does not fabricate user or assistant messages, and it does not modify DeepSeek Harness core code. The policy notice renders as a collapsible injected-context row; checkpoint notices are model-facing context and some builds fold them away — the visible feedback is the model's reply.
 
 ## Install
 
 This plugin is not installed by default with Harness Desktop.
 
-In USTC TokenWorks Desktop, open **Settings → DSH Plugins**, install the local package or development directory, then restart the client.
+In USTC TokenWorks Desktop, open **Settings → DSH Plugins**, install the local package, then restart the client.
 
-For isolated local verification, install into a test profile only:
+For isolated local verification, install into a test profile only (`DSH_HOME` pointing at an isolated home):
 
 ```bash
-pnpm --dir <profile> add /path/to/dsh-progress-reporter-v0.2.2.tgz
+dsh plugin --profile <profile> add /path/to/dsh-progress-reporter-0.2.2-local.1.tgz
 ```
+
+Uninstall with `dsh plugin --profile <profile> remove dsh-progress-reporter`. The package also
+ships a `long-running-task` skill registered through the public `ctx.skills.register()` API;
+the host must provide the `skills` service (the USTC TokenWorks composition does).
 
 ## Configuration
 

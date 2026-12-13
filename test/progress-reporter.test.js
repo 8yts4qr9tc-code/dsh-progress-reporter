@@ -18,8 +18,17 @@ after(() => {
 
 function createCtx() {
   const handlers = new Map();
+  const skills = { registrations: [] };
+  skills.register = (skill) => {
+    skills.registrations.push(skill);
+    return () => {};
+  };
   return {
     handlers,
+    skills,
+    inject(names, callback) {
+      if (names.includes("skills")) callback(this);
+    },
     on(name, handler) {
       const list = handlers.get(name) ?? [];
       list.push(handler);
@@ -402,4 +411,17 @@ test("policy notice keeps a bounded summary for the context row", () => {
   const notice = createPolicyNotice(normalizeConfig());
   assert.ok(notice.source.summary.length <= 120);
   assert.ok(notice.content[0].text.length < 1200);
+});
+
+test("embeds the long-running-task skill through ctx.skills", () => {
+  const ctx = createCtx();
+  apply(ctx, {});
+  const [skill] = ctx.skills.registrations;
+  assert.equal(ctx.skills.registrations.length, 1);
+  assert.equal(skill.name, "long-running-task");
+  assert.equal(skill.source, "bundled");
+  assert.ok(skill.description.length > 0);
+  assert.ok(skill.content.includes("Long-Running Task"));
+  assert.equal(skill.content.startsWith("---"), false);
+  assert.ok(skill.content.includes("job_output"));
 });

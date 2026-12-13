@@ -40,3 +40,13 @@ source and waterfall contract from the extracted app.asar sources.
   tool call.
 - Skill install roots verified in source; real loading still `NOT VERIFIED`.
 - `npm test` 17/17 after the policy change.
+
+## 2026-12-13 23:24 — real-host skill registration fix
+
+- Found that the tarball `skills/` directory is not scanned; skill-catalog had
+  18 entries without `long-running-task`.
+- Registered the skill through `ctx.skills.register()` from a deferred
+  `ctx.inject(["skills"], ...)` child plugin; probe overlay on a real boot shows
+  `long-running-task` in `ctx.skills.list()`.
+- `npm test` 18/18 (new registration test). Tarball rebuilt, sha256
+  `2a21a9e5aed06fcff6930315cc110aeb4c1be483f00c783c8293e2c5ac33d1ab`.

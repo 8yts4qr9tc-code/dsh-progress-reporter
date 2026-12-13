@@ -8,10 +8,11 @@
 - Deduplicate the progress policy on resume by scanning `session.deriveMessages()` before injecting; after `compaction/end`, restore a policy that the summary actually folded away inside the next pre-step.
 - Detect real user-visible text from `agent/assistant-stream` `text-delta` chunks and final `assistant/message` text blocks; ignore reasoning and tool-call deltas.
 - Ship `skills/long-running-task/SKILL.md` (background jobs, real log-derived state, no fabricated metrics) and name background jobs in the policy; a single blocking tool call still cannot emit mid-call progress in 0.2.2-rc.5.
+- Register that skill through the public `ctx.skills.register()` API from a deferred `ctx.inject(["skills"], ...)` child plugin, because tarball `skills/` directories are not scanned; verified in a real host boot (`ctx.skills.list()` contains `long-running-task`).
 - Back off consecutive silence checkpoints as 60 → 120 → 240 seconds, cap forced reminders at 3 per user turn, and reset the turn cap only on a real user message.
 - Keep per-agent state in `WeakMap`s, clean it in `agent/disposed`, and exclude subagents by default.
 - New `progress-reporter` message source kind with `form: 'notice'` and a bounded summary; legacy `plugin`-kind policies are still recognised.
-- Rewrite the unit suite (17 tests) around controllable time, waterfall contract, lifecycle dedupe, compaction, concurrency, and subagent isolation.
+- Rewrite the unit suite (18 tests) around controllable time, waterfall contract, lifecycle dedupe, compaction, concurrency, and subagent isolation.
 
 ## 0.2.1-local.1 - 2026-12-13
 

@@ -15,19 +15,23 @@
 - 默认只作用于主代理，避免多个子代理同时刷屏。
 - 完全本地运行，不联网、不保存会话、不需要 API Key，不自行发起 LLM 请求。
 
-插件只把来源为 `progress-reporter`、形式为 `notice` 的上下文消息排队到官方 pre-step 边界，不伪造用户或 assistant 消息，也不修改 DeepSeek Harness 核心代码。界面中它显示为可折叠的 injected-context 行。
+插件只把来源为 `progress-reporter`、形式为 `notice` 的上下文消息排队到官方 pre-step 边界，不伪造用户或 assistant 消息，也不修改 DeepSeek Harness 核心代码。策略消息在界面中显示为可折叠的 injected-context 行；检查点 notice 是模型侧提示，部分构建会把它折叠在上下文里，真正的用户可见输出是模型据此生成的回复。
 
 ## 安装
 
 本插件不是 Harness Desktop 默认插件，仅在用户主动选择时安装。
 
-在 USTC TokenWorks Desktop 中打开 **设置 → DSH 插件**，选择本地插件包或开发目录安装，然后重启客户端。
+在 USTC TokenWorks Desktop 中打开 **设置 → DSH 插件**，选择本地插件包安装，然后重启客户端。
 
-本地开发验证使用隔离 profile，不直接覆盖生产配置：
+本地开发验证使用隔离 profile，不直接覆盖生产配置（`DSH_HOME` 指向隔离目录）：
 
 ```bash
-pnpm --dir <profile> add /path/to/dsh-progress-reporter-v0.2.2.tgz
+dsh plugin --profile <profile> add /path/to/dsh-progress-reporter-0.2.2-local.1.tgz
 ```
+
+卸载：`dsh plugin --profile <profile> remove dsh-progress-reporter`。插件包同时带一个
+`long-running-task` 技能，通过公开的 `ctx.skills.register()` 注册；宿主需要提供
+`skills` 服务（USTC TokenWorks 组合已提供）。
 
 ## 配置
 
@@ -65,6 +69,8 @@ config:
 
 - 进度检查只能发生在步骤边界。单次模型请求或单个工具调用本身持续很久时，插件不会强行中断它，也不会伪造中途进度。
 - 汇报内容由当前模型生成；不遵循指令的模型可能延迟，插件会在下一次退避间隔后再次提醒。
+- 插件安装前已在运行的会话不会立刻收到策略；下一次恢复或新会话时才注入。
+- `long-running-task` 技能已确认在真实宿主中加载并出现在技能目录，但尚未在真实长任务中评测模型对它的遵循程度。
 - 已在本机验证宿主为 DSH 0.2.2-rc.5。0.3.x 等未验证宿主会被 `engines.dsh` 拒绝安装，需另行适配。
 - 规则注入、notice 和模型生成的汇报会带来少量上下文 Token 成本；插件本身不额外发起模型请求。
 
