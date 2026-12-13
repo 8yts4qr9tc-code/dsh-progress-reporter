@@ -133,3 +133,17 @@ Open notes for the reviewer:
    the commit event never arrives; the normal path uses `event.time`.
 2. Reconciliation matches the committed copy by the plugin-generated message id;
    the event path additionally requires plugin source kind + `purpose`.
+
+## 2026-12-14 — Phase 2 (regression evidence)
+
+- `npm test` 34/34 exit 0 (Node v24.21.0, ~51 ms); `node --check` exit 0;
+  `package.json` parses. No timers, sleeps or network in the suite.
+- Coverage matrix written into `docs/test-report.md` §2 for all 14 requested areas,
+  each pointing at a named test or a real-host step; nothing is claimed that was
+  not executed.
+- Real plugin-manager cycle in isolated `HOME=/tmp/rel-home2` with the new artifact:
+  install passes the compatibility gate, `npm test` inside the installed package is
+  34/34, `--dump-config` shows the 6 config keys, an `enabled: false` overlay
+  composes, `remove` deletes the entry (0 references afterwards).
+- NOT VERIFIED in this round: GUI rendering, real-model cadence, live
+  resume/compaction on the production profile, hot unload, single blocking call.

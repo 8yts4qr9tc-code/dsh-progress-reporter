@@ -56,7 +56,7 @@ packaged files against the worktree: all `same`.
 
 - [x] **Phase 0** — freeze baseline, record versions, verify artifact == source, open this plan
 - [x] **Phase 1** — fix R1–R3 (minimal diffs), add regression tests (34/34)
-- [ ] **Phase 2** — full regression run, record command + counts
+- [x] **Phase 2** — full regression run, record command + counts (34/34, real install cycle)
 - [ ] **Phase 3** — real TokenWorks install/load verification (automated part) + manual behavior checklist
 - [ ] **Phase 4** — README/CHANGELOG/CI/metadata/sensitive-data scan
 - [ ] **Phase 5** — independent Reviewer pass, fixes, re-review, `docs/release-audit.md`, GO/NO-GO

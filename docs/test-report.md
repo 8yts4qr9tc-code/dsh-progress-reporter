@@ -1,3 +1,75 @@
+# Test Report — dsh-progress-reporter 0.3.0-rc.1 (release round)
+
+Executed 2026-12-14 on the development worktree
+`~/projects/dsh-progress-reporter-v0.3`, branch `local/tokenworks-progress-v0.3.0`.
+Only executed evidence is recorded; anything not run is `NOT VERIFIED`.
+
+Environment: TokenWorks 0.3.1 (Info.plist), bundled DSH 0.3.0-rc.1
+(`dsh --version` through `ELECTRON_RUN_AS_NODE`), Cordis 4.2.0, Node v24.21.0,
+npm 11.19.0, pnpm 11.28.5, macOS 27.2.1. Artifact under test:
+`dsh-progress-reporter-0.3.0-local.1.tgz`
+sha256 `9ea9143238ef92dde61aaedba1e3634b2a0c611d6e19059d186c0121de121c6a`
+(`lib/index.js` `80908b13ebbb790949ee5fd281fcf7c5f09731ca5056995ccd54571516aef1b1`).
+
+## 1. Unit / contract suite
+
+```sh
+cd ~/projects/dsh-progress-reporter-v0.3 && npm test
+# node --check lib/index.js && { guard } && node --test test/*.test.js
+# ℹ tests 34 / pass 34 / fail 0 / duration_ms ~51, exit 0
+node --check lib/index.js                      # exit 0
+node -e "JSON.parse(require('fs').readFileSync('package.json','utf8'))"   # OK
+```
+
+- 34 cases, no timers, no `sleep`, no network, controllable clock (`Date.now` patched,
+  restored in `after()`).
+- Zero-test guard proven both ways: the packaged copy without `test/`
+  (`/tmp/pkg-notest`) now exits 1 with
+  `dsh-progress-reporter: no test/*.test.js in this checkout ...`; the repo exits 0.
+  Node 24 treats an unmatched `test/*.test.js` glob as zero tests and exits 0, which
+  is why the guard, not the glob, is the safety net.
+
+## 2. Coverage matrix (requested areas)
+
+| Area | Evidence |
+| --- | --- |
+| Initial policy injection | `startup injects one policy notice; resume with history does not`; notice has `source.kind=progress-reporter`, `form=notice`, `purpose=policy` |
+| Resume dedupe | same case + `legacy generic plugin policy is recognised and not duplicated` (0.2.1-era `kind: plugin` messages) |
+| Compaction | `compaction only restores a policy that the summary really removed` |
+| 60/120/240 silence | `silence threshold and exponential backoff`; `one checkpoint after silence, backoff, then max three per turn` (proposals at 60 s, 180 s, 420 s) |
+| Per-turn cap | `the per-turn cap holds for committed checkpoints`; `a real user task resets the per-turn limit` |
+| Checkpoint cancelled/discarded | `discarded checkpoint proposals spend no budget and are re-proposed`; `a lost commit event is reconciled from the session log exactly once`; `duplicate commit events do not double count`; `a user/message event for another checkpoint id changes nothing`; `an outstanding proposal is dropped with the agent without injecting` |
+| Visible text vs reasoning | `visible assistant text ignores reasoning, tool calls and whitespace`; `assistant/message text resets silence when no stream frame arrived`; `assistant/message without text does not reset silence`; `late stream and repeated steps cannot revive disposed state` |
+| Multi-agent isolation | `concurrent sessions keep independent silence state` |
+| Subagent exclusion | `subagents are excluded by default but can be enabled` |
+| Dispose / cleanup | `disposed agents stop receiving notices`; `an outstanding proposal is dropped with the agent without injecting` |
+| Enable / disable | `disabled plugin injects, reminds and registers nothing`; real profile overlay `enabled: false` composes (see §3) |
+| Skill registration | `embeds the long-running-task skill through ctx.skills`; `skill registration survives a deferred inject callback`; `a missing skill body warns once and registers nothing`; `a failing skill registration warns instead of throwing`; `a failing skills inject warns instead of throwing`; `apply never throws because of skill problems and needs no logger` |
+| Abnormal / duplicate events | `reject and abort decisions pass through unchanged`; `empty or filtered steps stay empty and uncommitted policy is retried`; `waterfall preserves other decision fields and message order` |
+| Manifest / host API | real plugin-manager install below; `engines.dsh = "0.3.0-rc.1"` and exact peerDependencies accepted without an exemption |
+
+## 3. Real host: install / compose / disable / remove
+
+Isolated `HOME=/tmp/rel-home2`, `DSH_HOME=/tmp/rel-home2/.dsh`; CLI =
+`ELECTRON_RUN_AS_NODE=1 "/Applications/USTC TokenWorks.app/Contents/MacOS/词元工坊" ".../dsh/lib/bin.js"`.
+
+| Step | Result |
+| --- | --- |
+| `plugin --profile rel2 add <tgz> --offline` | installed, compatibility gate passed (no rejection, no exemption) |
+| `npm test` inside the installed `node_modules/dsh-progress-reporter` | 34/34, exit 0 (artifact ships `test/`) |
+| `--profile rel2 --dump-config` | `id: progress-reporter` with `enabled:true, intervalSeconds:60, minReportIntervalSeconds:30, maxRemindersPerTurn:3, backoffMultiplier:2, includeSubagents:false` |
+| `--patch /tmp/off.yml` (`enabled: false`) | composed entry shows `enabled: false` |
+| `plugin --profile rel2 remove dsh-progress-reporter` | removed; `--dump-config` has 0 `progress-reporter` references |
+
+## 4. NOT VERIFIED in this round
+
+- Desktop GUI rendering of the policy / checkpoint context rows.
+- Real model behaviour (whether a live model actually reports at the requested cadence).
+- Live resume/compaction on a production profile, hot unload of a loaded plugin.
+- Single long blocking tool call (no mid-call channel exists by design).
+
+Those require the manual Desktop checklist in `docs/manual-acceptance.md`.
+
 # 0.3.0-local.1 · 2026-12-14
 
 词元工坊 Info.plist 的 CFBundleShortVersionString 为 0.3.1。提取的 dsh、agent、llm、session、skill 和 plugin-manager 为 0.3.0-rc.1，Cordis 4.2.0。Node 24.21.0，pnpm 11.28.5。以下结果仅针对本次运行。
