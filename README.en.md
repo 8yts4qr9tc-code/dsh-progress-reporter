@@ -58,6 +58,19 @@ config:
 
 Restart DSH after changing configuration.
 
+## Verified (real host, DSH 0.2.2-rc.5)
+
+Measured on an isolated DSH home and a separate profile; the production profile was never touched:
+
+- The install compatibility gate passes, the plugin loads, and the policy renders as a context-injection row rather than a user message.
+- 180-second background job: the model produced 4 interim updates derived from real `job_output` data.
+- One blocking tool call (`sleep 100`): no fabricated mid-call progress; exactly one checkpoint was injected at the next step boundary.
+- User cancellation: `turn/end` records `aborted/user`, and nothing is injected after the abort.
+- Goal mode: 4 auto-continued rounds kept exactly 1 policy notice; the goal completion event was unaffected.
+- Real `/compact`: the policy was re-injected exactly once afterwards, inside the same request (no extra LLM request).
+- Subagents with `includeSubagents: false`: 0 plugin messages in the subagent session log.
+- Uninstall leaves 0 residue; reinstall restores the policy.
+
 ## How it works
 
 - `agent/created`: fires for new and resumed sessions. The plugin reads `session.deriveMessages()`; if the history already contains its policy message it does nothing, otherwise it queues one policy notice through `agent.inject()`.
