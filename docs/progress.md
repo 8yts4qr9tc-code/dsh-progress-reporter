@@ -79,3 +79,25 @@ P3 wording slip in both READMEs was fixed. Documentation refreshed:
 0.2.2-rc.5 has no `dsh plugin` subcommand), `docs/manual-acceptance.md`,
 `docs/review-report.md`, both READMEs (verification matrix + three-part token
 cost), `CHANGELOG.md`.
+
+## 2026-12-14 — Release round 0.3.0-rc.1, Phase 0 (freeze)
+
+- Verified host: TokenWorks `0.3.1`, bundled DSH `0.3.0-rc.1`, Cordis 4.2.0,
+  Node `v24.21.0`, npm `11.19.0`, pnpm `11.28.5`, macOS 27.2.1.
+- Real project = worktree `/Users/linlinlin/projects/dsh-progress-reporter-v0.3`,
+  branch `local/tokenworks-progress-v0.3.0`, clean at `d22e8df`, tag
+  `v0.3.0-local.1`. The Documents clone still has the old 0.2.2 branch checked out;
+  it is not the 0.3 source.
+- Baseline artifact `dsh-progress-reporter-0.3.0-local.1.tgz`
+  sha256 `952803b75469d837b181d08bda505c60dd961ad78bfde0b8710f89e0f508c269`;
+  all 8 packaged files diff-identical to the worktree. Installed desktop copy has
+  the same `lib/index.js` sha256 `efebe4db…afc4c`.
+- Reproduced the external finding R1 locally: `npm test` inside the installed
+  package prints `tests 0 / pass 0` and exits 0 because `node --test` finds no
+  `test/` directory in the artifact.
+- Opened `docs/release-plan.md` with the defect list (R1–R8) and phase checklist.
+- No code, manifest or artifact changed in this phase; the usable version is
+  untouched.
+
+Next: Phase 1 — fix R1 (test script), R2 (checkpoint proposal/commit accounting),
+R3 (skill diagnostics), with regression tests.
