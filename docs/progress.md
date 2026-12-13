@@ -147,3 +147,15 @@ Open notes for the reviewer:
   composes, `remove` deletes the entry (0 references afterwards).
 - NOT VERIFIED in this round: GUI rendering, real-model cadence, live
   resume/compaction on the production profile, hot unload, single blocking call.
+
+## 2026-12-14 — Phase 3 (real client: automated part + manual checklist)
+
+- Automated, real host (app-bundled CLI, isolated `HOME`/`DSH_HOME`): install of
+  the candidate tgz passes the compatibility gate without exemption; the installed
+  copy runs `npm test` 34/34; `--dump-config` exposes the 6 config keys;
+  `enabled:false` overlay composes; `remove` leaves 0 `progress-reporter` entries.
+- GUI behaviour cannot be automated from this session: the web UI at
+  `http://127.0.0.1:61015` answers `unauthorized` to the managed browser, so no
+  rendering or real-model run is claimed. `docs/manual-acceptance.md` now carries
+  the exact 5–10 minute, GPU-free task (five 60 s phases, `run_in_background` +
+  `job_output`) and Pass/Fail table for checks A–F.
