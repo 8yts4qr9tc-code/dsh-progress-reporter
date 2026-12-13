@@ -73,15 +73,21 @@ test("requests progress only after the configured silence interval", () => {
   assert.equal(shouldRequestProgress({ ...state, lastReminderAt: 10_000 }, config, 25_000), true);
 });
 
-test("injects Codex-style reporting policy when a top-level session starts", () => {
+test("injects Codex-style reporting policy when a top-level agent is created", () => {
   const app = harness({ intervalSeconds: 60 });
   const target = agent();
-  app.emit("agent/created", { agent: target });
-  app.emit("agent/session-start", { agent: target, source: "startup" });
+  app.emit("agent/created", { agent: target, source: "startup" });
 
   assert.equal(target.injected.length, 1);
   assert.match(target.injected[0].content[0].text, /meaningful phase/);
   assert.match(target.injected[0].content[0].text, /fixed number of tool calls/);
+});
+
+test("does not inject the reporting policy into subagents by default", () => {
+  const app = harness({ intervalSeconds: 60 });
+  const child = agent("subagent");
+  app.emit("agent/created", { agent: child, source: "startup" });
+  assert.equal(child.injected.length, 0);
 });
 
 test("tool-call count never triggers a checkpoint", async () => {
