@@ -87,9 +87,24 @@ function pluginNotice(purpose = "checkpoint") {
 function setup(rawConfig) {
   const ctx = createCtx();
   apply(ctx, rawConfig);
-  const created = ctx.handlers.get("agent/created")[0];
+  const register = ctx.handlers.get("agent/created")[0];
   const preStep = ctx.handlers.get("agent/pre-step")[0];
-  return { ctx, created, preStep };
+  // Most cases begin after the first admitted request. Deliver its real
+  // waterfall result and commit the policy just as the host does.
+  async function created({ agent }) {
+    register({ agent });
+    const messages = [userMessage()];
+    const result = await preStep(
+      { agent, messages, step: 1, signal: { aborted: false } },
+      async () => decision(messages),
+    );
+    for (const notice of result.messages.filter(m => m.source.purpose === "policy")) {
+      agent.injected.push(notice);
+      agent.session.messages.push(notice);
+      await ctx.emit("session/event", agent.session, { type: "user/message", data: notice });
+    }
+  }
+  return { ctx, created, preStep, register };
 }
 
 async function at(now, fn) {
@@ -477,4 +492,39 @@ test("embeds the long-running-task skill through ctx.skills", () => {
   assert.ok(skill.content.includes("Long-Running Task"));
   assert.equal(skill.content.startsWith("---"), false);
   assert.ok(skill.content.includes("job_output"));
+});
+
+test("empty or filtered steps stay empty and uncommitted policy is retried", async () => {
+  const { register, preStep } = setup();
+  const agent = createAgent(createSession());
+  await at(0, () => register({ agent }));
+  assert.equal(agent.injected.length, 0);
+  const messages = [userMessage()];
+  const run = (step, admitted) => preStep(
+    { agent, messages, step, signal: { aborted: false } },
+    async () => decision(admitted),
+  );
+  assert.deepEqual(await run(1, []), decision());
+  assert.deepEqual(await at(70000, () => run(2, [])), decision());
+  for (let i = 0; i < 2; i++) {
+    const result = await run(1, messages);
+    assert.equal(result.messages[0].source.purpose, "policy");
+    assert.equal(result.messages.length, 2);
+  }
+});
+
+test("late stream and repeated steps cannot revive disposed state", async () => {
+  const { ctx, created, preStep } = setup();
+  const agent = createAgent(createSession());
+  await at(0, () => created({ agent }));
+  await ctx.emit("agent/disposed", { agent });
+  await ctx.emit("agent/assistant-stream", { agent, frame: {
+    type: "chunk", time: 1, chunk: { type: "text-delta", text: "late" },
+  } });
+  for (const now of [1000, 120000]) {
+    assert.deepEqual(await at(now, () => preStep(
+      { agent, messages: [], step: 2, signal: { aborted: false } },
+      async () => decision(),
+    )), decision());
+  }
 });
