@@ -82,6 +82,31 @@ Research from real 0.2.2 sources, in priority order:
 3. Otherwise document the limitation: a single blocking tool call cannot emit
    mid-call progress.
 
+### Phase 3 findings (2026-12-13, read from the live 0.2.2 app.asar)
+
+- Public tool events are `tools/pre-execute`, `tools/execute`, `tools/post-execute`,
+  `tools/result`, `tools/change` (`dsh-tools/src/events.ts`). None carries
+  incremental progress while a tool body is running; `tools/result` fires after
+  the call settles. Session events contain `tool/call` and `tool/result` only
+  (`dsh-tools/src/batch.ts:247,256`).
+- `agent/assistant-stream` publishes only model output (text-delta,
+  reasoning-delta, tool-call-delta); `agent/status` is host-owned
+  `idle|running` and cannot be written by a plugin. There is no public
+  plugin API that injects text into a running tool card or a status bar.
+- Supported non-blocking path: `dsh-tool-jobs` registers `job_output`,
+  `job_list`, `job_kill`; `job_list` reports a live progress line and status,
+  and completion notices wake/inject into the owning agent. `dsh-tool-bash-persistent`
+  keeps background shell jobs across calls. The client ships a jobs panel.
+  Both tools are present in the USTC composition (visible in this session).
+- Skill roots (`dsh-skill-filesystem/src/index.ts:256-264`): project
+  `.dsh/skills`, project `.agents/skills`, `<dshHome>/skills`,
+  `~/.agents/skills`. USTC `dshHome` is
+  `~/Library/Application Support/tokenworks-desktop-harness`; it has no
+  `skills/` directory yet, while `~/.agents/skills` exists.
+- Decision: ship `skills/long-running-task/SKILL.md`, document install into
+  `~/.agents/skills/long-running-task/`, and keep the honest limitation.
+  Real skill loading is verified in Phase 4 or marked `NOT VERIFIED`.
+
 ## Phase 4 — Verification (commit snapshots 6, 7)
 
 - Unit tests: fake clock, config edges, disable, visible-text matrix, backoff,
