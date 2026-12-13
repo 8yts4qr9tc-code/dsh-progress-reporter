@@ -1,39 +1,50 @@
-import test from "node:test";
+import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import {
   apply,
-  hasVisibleAssistantText,
   normalizeConfig,
+  hasVisibleAssistantText,
+  isVisibleStreamChunk,
   shouldRequestProgress,
+  createPolicyNotice,
 } from "../lib/index.js";
 
-function harness(config = {}) {
-  const handlers = new Map();
-  const ctx = {
-    on(event, handler) {
-      const list = handlers.get(event) ?? [];
-      list.push(handler);
-      handlers.set(event, list);
-    },
-  };
-  apply(ctx, config);
+const realNow = Date.now;
+const clock = { now: 0 };
+Date.now = () => clock.now;
+after(() => {
+  Date.now = realNow;
+});
 
+function createCtx() {
+  const handlers = new Map();
   return {
-    emit(event, ...args) {
-      for (const handler of handlers.get(event) ?? []) handler(...args);
+    handlers,
+    on(name, handler) {
+      const list = handlers.get(name) ?? [];
+      list.push(handler);
+      handlers.set(name, list);
     },
-    async preStep(payload, decision = { kind: "enter", messages: payload.messages }) {
-      const [handler] = handlers.get("agent/pre-step") ?? [];
-      assert.ok(handler, "pre-step handler should be registered");
-      return handler(payload, async () => decision);
+    async emit(name, ...args) {
+      for (const handler of handlers.get(name) ?? []) await handler(...args);
     },
   };
 }
 
-function agent(origin) {
+function createSession({ origin = "user", messages = [] } = {}) {
+  return {
+    header: { origin },
+    messages,
+    deriveMessages() {
+      return this.messages;
+    },
+  };
+}
+
+function createAgent(session) {
   const injected = [];
   return {
-    session: { header: origin === undefined ? {} : { origin } },
+    session,
     injected,
     inject(message) {
       injected.push(message);
@@ -41,115 +52,354 @@ function agent(origin) {
   };
 }
 
-function payload(target, messages = []) {
+function userMessage(text = "do the task") {
+  return { id: "u", role: "user", content: [{ type: "text", text }], source: { kind: "user" } };
+}
+
+function assistantText(text = "working") {
+  return { role: "assistant", content: [{ type: "text", text }] };
+}
+
+function pluginNotice(purpose = "checkpoint") {
   return {
-    agent: target,
-    messages,
-    turn: 1,
-    step: 1,
-    signal: new AbortController().signal,
+    id: "n",
+    role: "user",
+    content: [{ type: "text", text: "progress" }],
+    source: {
+      kind: "progress-reporter",
+      plugin: "dsh-progress-reporter",
+      form: "notice",
+      summary: "Progress checkpoint requested / 已请求进度汇报",
+      purpose,
+    },
   };
 }
 
-test("normalizes unsafe or missing configuration", () => {
-  assert.deepEqual(normalizeConfig({ intervalSeconds: 2, toolCallThreshold: 999 }), {
+function setup(rawConfig) {
+  const ctx = createCtx();
+  apply(ctx, rawConfig);
+  const created = ctx.handlers.get("agent/created")[0];
+  const preStep = ctx.handlers.get("agent/pre-step")[0];
+  return { ctx, created, preStep };
+}
+
+async function at(now, fn) {
+  clock.now = now;
+  return fn();
+}
+
+function decision(messages = []) {
+  return { kind: "enter", messages };
+}
+
+test("normalizeConfig applies defaults and clamps", () => {
+  assert.deepEqual(normalizeConfig(), {
     enabled: true,
-    intervalSeconds: 15,
+    intervalSeconds: 60,
+    minReportIntervalSeconds: 30,
+    maxRemindersPerTurn: 3,
+    backoffMultiplier: 2,
     includeSubagents: false,
   });
-});
-
-test("recognizes visible assistant text but ignores reasoning-only output", () => {
-  assert.equal(hasVisibleAssistantText({ content: [{ type: "reasoning", text: "thinking" }] }), false);
-  assert.equal(hasVisibleAssistantText({ content: [{ type: "text", text: "进度更新" }] }), true);
-});
-
-test("requests progress only after the configured silence interval", () => {
-  const config = normalizeConfig({ intervalSeconds: 15 });
-  const state = { lastVisibleAt: 1_000, lastReminderAt: undefined };
-  assert.equal(shouldRequestProgress(state, config, 15_999), false);
-  assert.equal(shouldRequestProgress(state, config, 16_000), true);
-  assert.equal(shouldRequestProgress({ ...state, lastReminderAt: 10_000 }, config, 24_999), false);
-  assert.equal(shouldRequestProgress({ ...state, lastReminderAt: 10_000 }, config, 25_000), true);
-});
-
-test("injects Codex-style reporting policy when a top-level agent is created", () => {
-  const app = harness({ intervalSeconds: 60 });
-  const target = agent();
-  app.emit("agent/created", { agent: target, source: "startup" });
-
-  assert.equal(target.injected.length, 1);
-  assert.match(target.injected[0].content[0].text, /meaningful phase/);
-  assert.match(target.injected[0].content[0].text, /fixed number of tool calls/);
-});
-
-test("does not inject the reporting policy into subagents by default", () => {
-  const app = harness({ intervalSeconds: 60 });
-  const child = agent("subagent");
-  app.emit("agent/created", { agent: child, source: "startup" });
-  assert.equal(child.injected.length, 0);
-});
-
-test("tool-call count never triggers a checkpoint", async () => {
-  const app = harness({ intervalSeconds: 3600 });
-  const target = agent();
-  app.emit("agent/created", { agent: target });
-  for (let index = 0; index < 100; index += 1) {
-    app.emit("session/event", target.session, { type: "tool/call", time: index, data: {} });
-  }
-
-  const decision = await app.preStep(payload(target));
-  assert.equal(decision.messages.length, 0);
-});
-
-test("injects a checkpoint after the silence interval", async () => {
-  const app = harness({ intervalSeconds: 15 });
-  const target = agent();
-  app.emit("agent/created", { agent: target });
-  app.emit("session/event", target.session, {
-    type: "assistant/message",
-    time: Date.now() - 16_000,
-    data: { message: { content: [{ type: "text", text: "starting" }] } },
+  const low = normalizeConfig({
+    intervalSeconds: 1,
+    minReportIntervalSeconds: 1,
+    maxRemindersPerTurn: 0,
+    backoffMultiplier: 0,
+    enabled: false,
   });
-
-  const decision = await app.preStep(payload(target));
-  assert.equal(decision.messages.length, 1);
-  assert.equal(decision.messages[0].source.kind, "plugin");
-  assert.equal(decision.messages[0].source.plugin, "dsh-progress-reporter");
+  assert.equal(low.intervalSeconds, 15);
+  assert.equal(low.minReportIntervalSeconds, 5);
+  assert.equal(low.maxRemindersPerTurn, 1);
+  assert.equal(low.backoffMultiplier, 1);
+  assert.equal(low.enabled, false);
+  const high = normalizeConfig({
+    intervalSeconds: 999999,
+    minReportIntervalSeconds: 999999,
+    maxRemindersPerTurn: 99,
+    backoffMultiplier: 99,
+  });
+  assert.equal(high.intervalSeconds, 3600);
+  assert.equal(high.minReportIntervalSeconds, 3600);
+  assert.equal(high.maxRemindersPerTurn, 10);
+  assert.equal(high.backoffMultiplier, 4);
 });
 
-test("visible text resets the silence timer and prevents an immediate reminder", async () => {
-  const app = harness({ intervalSeconds: 15 });
-  const target = agent();
-  app.emit("agent/created", { agent: target });
-  app.emit("session/event", target.session, {
-    type: "assistant/message",
-    time: Date.now(),
-    data: { message: { content: [{ type: "text", text: "still working" }] } },
-  });
-
-  const decision = await app.preStep(payload(target));
-  assert.equal(decision.messages.length, 0);
+test("visible assistant text ignores reasoning, tool calls and whitespace", () => {
+  assert.equal(hasVisibleAssistantText(assistantText("hello")), true);
+  assert.equal(hasVisibleAssistantText({ content: [{ type: "reasoning", text: "secret" }] }), false);
+  assert.equal(hasVisibleAssistantText({ content: [{ type: "text", text: "   " }] }), false);
+  assert.equal(hasVisibleAssistantText({ content: [{ type: "tool-call" }] }), false);
+  assert.equal(isVisibleStreamChunk({ type: "text-delta", text: "hi" }), true);
+  assert.equal(isVisibleStreamChunk({ type: "text-delta", text: " " }), false);
+  assert.equal(isVisibleStreamChunk({ type: "reasoning-delta", text: "thinking" }), false);
+  assert.equal(isVisibleStreamChunk({ type: "tool-call-delta", argumentsDelta: "{}" }), false);
 });
 
-test("direct user input and subagents are not interrupted", async () => {
-  const app = harness({ intervalSeconds: 15 });
-  const child = agent("subagent");
-  app.emit("agent/created", { agent: child });
-  app.emit("session/event", child.session, {
-    type: "assistant/message",
-    time: Date.now() - 16_000,
-    data: { message: { content: [{ type: "text", text: "starting" }] } },
-  });
-  assert.equal((await app.preStep(payload(child))).messages.length, 0);
+test("disabled plugin injects and reminds nothing", async () => {
+  const { created, preStep } = setup({ enabled: false });
+  const agent = createAgent(createSession());
+  await at(0, () => created({ agent }));
+  assert.equal(agent.injected.length, 0);
+  const result = await at(1000000, () => preStep(
+    { agent, messages: [], signal: { aborted: false }, step: 2, turn: 1 },
+    async () => decision([{ source: { kind: "system-prompt" } }]),
+  ));
+  assert.equal(result.messages.length, 1);
+});
 
-  const top = agent();
-  app.emit("agent/created", { agent: top });
-  app.emit("session/event", top.session, {
-    type: "assistant/message",
-    time: Date.now() - 16_000,
-    data: { message: { content: [{ type: "text", text: "starting" }] } },
-  });
-  const userMessage = { source: { kind: "user" }, content: [{ type: "text", text: "continue" }] };
-  assert.equal((await app.preStep(payload(top, [userMessage]))).messages.length, 1);
+test("startup injects one policy notice; resume with history does not", async () => {
+  const { created } = setup();
+  const startup = createAgent(createSession());
+  await at(0, () => created({ agent: startup }));
+  assert.equal(startup.injected.length, 1);
+  const policy = startup.injected[0];
+  assert.equal(policy.source.kind, "progress-reporter");
+  assert.equal(policy.source.form, "notice");
+  assert.equal(policy.source.purpose, "policy");
+  assert.equal(policy.role, "user");
+  assert.notEqual(policy.source.kind, "user");
+  assert.match(policy.content[0].text, /Progress reporting policy/);
+
+  const resumed = createAgent(createSession({ messages: [policy] }));
+  await at(0, () => created({ agent: resumed }));
+  assert.equal(resumed.injected.length, 0);
+});
+
+test("legacy generic plugin policy is recognised and not duplicated", async () => {
+  const { created } = setup();
+  const legacy = {
+    id: "old",
+    role: "user",
+    content: [{ type: "text", text: "old policy" }],
+    source: {
+      kind: "plugin",
+      plugin: "dsh-progress-reporter",
+      form: "notice",
+      summary: "Codex-style progress policy / Codex 式进度规则",
+    },
+  };
+  const agent = createAgent(createSession({ messages: [legacy] }));
+  await at(0, () => created({ agent }));
+  assert.equal(agent.injected.length, 0);
+});
+
+test("compaction only restores a policy that the summary really removed", async () => {
+  const { ctx, created, preStep } = setup();
+  const agent = createAgent(createSession());
+  await at(0, () => created({ agent }));
+  const policy = agent.injected[0];
+  const session = agent.session;
+
+  session.messages = [policy];
+  await at(1000, () => ctx.emit("session/event", session, { type: "compaction/end", time: 1000, data: {} }));
+  let result = await at(2000, () => preStep(
+    { agent, messages: [], signal: { aborted: false }, step: 2, turn: 1 },
+    async () => decision([{ source: { kind: "system-prompt" } }]),
+  ));
+  assert.equal(result.messages.length, 1);
+
+  session.messages = [];
+  await at(3000, () => ctx.emit("session/event", session, { type: "compaction/end", time: 3000, data: {} }));
+  result = await at(4000, () => preStep(
+    { agent, messages: [], signal: { aborted: false }, step: 2, turn: 1 },
+    async () => decision([{ source: { kind: "system-prompt" } }]),
+  ));
+  assert.equal(result.messages.length, 2);
+  assert.equal(result.messages[0].source.purpose, "policy");
+});
+
+test("reject and abort decisions pass through unchanged", async () => {
+  const { preStep } = setup();
+  const agent = createAgent(createSession());
+  let calls = 0;
+  const rejected = { kind: "reject" };
+  assert.equal(await at(100000, () => preStep(
+    { agent, messages: [], signal: { aborted: false }, step: 2, turn: 1 },
+    async () => { calls += 1; return rejected; },
+  )), rejected);
+  assert.equal(calls, 1);
+
+  const aborted = decision([{ source: { kind: "system-prompt" } }]);
+  assert.equal(await at(100000, () => preStep(
+    { agent, messages: [], signal: { aborted: true }, step: 2, turn: 1 },
+    async () => aborted,
+  )), aborted);
+  assert.equal(calls, 1);
+});
+
+test("silence threshold and exponential backoff", async () => {
+  const config = normalizeConfig();
+  assert.equal(shouldRequestProgress({ lastVisibleAt: 0, remindersThisTurn: 0, silentReminders: 0 }, config, 59999), false);
+  assert.equal(shouldRequestProgress({ lastVisibleAt: 0, remindersThisTurn: 0, silentReminders: 0 }, config, 60000), true);
+  assert.equal(shouldRequestProgress({ lastVisibleAt: 0, lastReminderAt: 60000, remindersThisTurn: 1, silentReminders: 1 }, config, 179999), false);
+  assert.equal(shouldRequestProgress({ lastVisibleAt: 0, lastReminderAt: 60000, remindersThisTurn: 1, silentReminders: 1 }, config, 180000), true);
+  assert.equal(shouldRequestProgress({ lastVisibleAt: 0, lastReminderAt: 0, remindersThisTurn: 3, silentReminders: 2 }, config, 1000000), false);
+});
+
+test("one checkpoint after silence, backoff, then max three per turn", async () => {
+  const { created, preStep } = setup();
+  const agent = createAgent(createSession());
+  await at(0, () => created({ agent }));
+  const run = (now) => at(now, () => preStep(
+    { agent, messages: [], signal: { aborted: false }, step: 2, turn: 1 },
+    async () => decision([{ source: { kind: "system-prompt" } }]),
+  ));
+
+  assert.equal((await run(59999)).messages.length, 1);
+  const first = await run(60000);
+  assert.equal(first.messages.length, 2);
+  assert.equal(first.messages[0].source.purpose, "checkpoint");
+  assert.equal((await run(179999)).messages.length, 1);
+  assert.equal((await run(180000)).messages.length, 2);
+  assert.equal((await run(419999)).messages.length, 1);
+  assert.equal((await run(420000)).messages.length, 2);
+  assert.equal((await run(1000000)).messages.length, 1);
+});
+
+test("visible stream text resets silence and backoff without resetting the turn count", async () => {
+  const { ctx, created, preStep } = setup();
+  const agent = createAgent(createSession());
+  await at(0, () => created({ agent }));
+  agent.injected.length = 0;
+  const run = (now) => at(now, () => preStep(
+    { agent, messages: [], signal: { aborted: false }, step: 2, turn: 1 },
+    async () => decision([{ source: { kind: "system-prompt" } }]),
+  ));
+
+  assert.equal((await run(60000)).messages.length, 2);
+  await at(70000, () => ctx.emit("agent/assistant-stream", {
+    agent,
+    frame: { type: "chunk", time: 70000, chunk: { type: "text-delta", index: 0, text: "status" } },
+  }));
+  await at(70000, () => ctx.emit("agent/assistant-stream", {
+    agent,
+    frame: { type: "chunk", time: 70000, chunk: { type: "reasoning-delta", index: 0, text: "thinking" } },
+  }));
+  assert.equal((await run(129999)).messages.length, 1);
+  assert.equal((await run(130000)).messages.length, 2);
+  assert.equal((await run(190000)).messages.length, 1);
+  assert.equal((await run(250000)).messages.length, 2);
+});
+
+test("a real user task resets the per-turn limit", async () => {
+  const { created, preStep } = setup();
+  const agent = createAgent(createSession());
+  await at(0, () => created({ agent }));
+  const run = (now, messages) => at(now, () => preStep(
+    { agent, messages: [], signal: { aborted: false }, step: 2, turn: 1 },
+    async () => decision(messages),
+  ));
+  let result = await run(60000, [{ source: { kind: "system-prompt" } }]);
+  assert.equal(result.messages.length, 2);
+  result = await run(180000, [{ source: { kind: "system-prompt" } }]);
+  assert.equal(result.messages.length, 2);
+  result = await run(420000, [{ source: { kind: "system-prompt" } }]);
+  assert.equal(result.messages.length, 2);
+  result = await run(1000000, [{ source: { kind: "system-prompt" } }]);
+  assert.equal(result.messages.length, 1);
+
+  result = await run(1000000, [userMessage("new task")]);
+  assert.equal(result.messages.length, 1);
+  result = await run(1060000, [{ source: { kind: "system-prompt" } }]);
+  assert.equal(result.messages.length, 2);
+});
+
+test("the plugin's own notice does not count as a new user task", async () => {
+  const { created, preStep } = setup();
+  const agent = createAgent(createSession());
+  await at(0, () => created({ agent }));
+  let result = await at(60000, () => preStep(
+    { agent, messages: [], signal: { aborted: false }, step: 2, turn: 1 },
+    async () => decision([{ source: { kind: "system-prompt" } }]),
+  ));
+  assert.equal(result.messages.length, 2);
+  result = await at(61000, () => preStep(
+    { agent, messages: [pluginNotice()], signal: { aborted: false }, step: 2, turn: 1 },
+    async () => decision([pluginNotice()]),
+  ));
+  assert.equal(result.messages.length, 1);
+  // The reminder counter was not reset: the third checkpoint only arrives
+  // after the 240s third backoff, not immediately.
+  result = await at(182000, () => preStep(
+    { agent, messages: [], signal: { aborted: false }, step: 2, turn: 1 },
+    async () => decision([{ source: { kind: "system-prompt" } }]),
+  ));
+  assert.equal(result.messages.length, 2);
+});
+
+test("waterfall preserves other decision fields and message order", async () => {
+  const { created, preStep } = setup();
+  const agent = createAgent(createSession());
+  await at(0, () => created({ agent }));
+  const context = { source: { kind: "system-prompt" } };
+  const nextDecision = {
+    kind: "enter",
+    messages: [context],
+    startsRequestSeries: true,
+    customField: 42,
+  };
+  const result = await at(60000, () => preStep(
+    { agent, messages: [], signal: { aborted: false }, step: 2, turn: 1 },
+    async () => nextDecision,
+  ));
+  assert.equal(result.kind, "enter");
+  assert.equal(result.startsRequestSeries, true);
+  assert.equal(result.customField, 42);
+  assert.equal(result.messages.length, 2);
+  assert.equal(result.messages[0].source.purpose, "checkpoint");
+  assert.equal(result.messages[1], context);
+});
+
+test("subagents are excluded by default but can be enabled", async () => {
+  const excluded = setup();
+  const sub = createAgent(createSession({ origin: "subagent" }));
+  await at(0, () => excluded.created({ agent: sub }));
+  assert.equal(sub.injected.length, 0);
+  const result = await at(1000000, () => excluded.preStep(
+    { agent: sub, messages: [], signal: { aborted: false }, step: 2, turn: 1 },
+    async () => decision([{ source: { kind: "system-prompt" } }]),
+  ));
+  assert.equal(result.messages.length, 1);
+
+  const included = setup({ includeSubagents: true });
+  const sub2 = createAgent(createSession({ origin: "subagent" }));
+  await at(0, () => included.created({ agent: sub2 }));
+  assert.equal(sub2.injected.length, 1);
+});
+
+test("concurrent sessions keep independent silence state", async () => {
+  const { ctx, created, preStep } = setup();
+  const a = createAgent(createSession());
+  const b = createAgent(createSession());
+  await at(0, () => created({ agent: a }));
+  await at(0, () => created({ agent: b }));
+  await at(30000, () => ctx.emit("agent/assistant-stream", {
+    agent: a,
+    frame: { type: "chunk", time: 30000, chunk: { type: "text-delta", index: 0, text: "a" } },
+  }));
+  const run = (agent, now) => at(now, () => preStep(
+    { agent, messages: [], signal: { aborted: false }, step: 2, turn: 1 },
+    async () => decision([{ source: { kind: "system-prompt" } }]),
+  ));
+  assert.equal((await run(a, 60000)).messages.length, 1);
+  assert.equal((await run(b, 60000)).messages.length, 2);
+});
+
+test("disposed agents stop receiving notices", async () => {
+  const { ctx, created, preStep } = setup();
+  const agent = createAgent(createSession());
+  await at(0, () => created({ agent }));
+  await at(1000, () => ctx.emit("agent/disposed", { agent }));
+  const result = await at(1000000, () => preStep(
+    { agent, messages: [], signal: { aborted: false }, step: 2, turn: 1 },
+    async () => decision([{ source: { kind: "system-prompt" } }]),
+  ));
+  assert.equal(result.messages.length, 1);
+});
+
+test("policy notice keeps a bounded summary for the context row", () => {
+  const notice = createPolicyNotice(normalizeConfig());
+  assert.ok(notice.source.summary.length <= 120);
+  assert.ok(notice.content[0].text.length < 1200);
 });

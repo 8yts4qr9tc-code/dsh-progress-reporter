@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.2-local.1 - 2026-12-13
+
+- Target USTC TokenWorks 0.2.207 / bundled DSH 0.2.2-rc.5 through `engines.dsh: "0.2.2-rc.5"`; remove the legacy `dsh.plugin` / `dsh.kind` manifest fields and keep `dsh.bundle.patch`.
+- Declare exact host peer dependencies (`@deepseek-ai/dsh-agent`, `dsh-llm`, `dsh-session` = `0.2.2-rc.5`, cordis `^4.1.0`) only for documentation; the install gate reads `engines.dsh` alone.
+- Preserve every `PreStepDecision` field (`...decision`) instead of rebuilding `{ kind, messages }`, and never inject after `reject` or an aborted signal.
+- Deduplicate the progress policy on resume by scanning `session.deriveMessages()` before injecting; after `compaction/end`, restore a policy that the summary actually folded away inside the next pre-step.
+- Detect real user-visible text from `agent/assistant-stream` `text-delta` chunks and final `assistant/message` text blocks; ignore reasoning and tool-call deltas.
+- Back off consecutive silence checkpoints as 60 → 120 → 240 seconds, cap forced reminders at 3 per user turn, and reset the turn cap only on a real user message.
+- Keep per-agent state in `WeakMap`s, clean it in `agent/disposed`, and exclude subagents by default.
+- New `progress-reporter` message source kind with `form: 'notice'` and a bounded summary; legacy `plugin`-kind policies are still recognised.
+- Rewrite the unit suite (17 tests) around controllable time, waterfall contract, lifecycle dedupe, compaction, concurrency, and subagent isolation.
+
+## 0.2.1-local.1 - 2026-12-13
+
+- Adapt the local branch to DSH 0.2.2-rc.5: move policy injection from the removed `agent/session-start` event to `agent/created`.
+
 ## 0.2.0 - 2026-08-18
 
 - Replace the fixed tool-call threshold with Codex-style time and meaningful-state guidance.
@@ -17,8 +33,3 @@
 - Reset silence tracking when visible assistant text appears.
 - Exclude subagents by default.
 - Add bounded configuration and bilingual documentation.
-
-## 0.2.1-local.1 (本地适配，未发布)
-
-- 适配 DSH 0.2.2-rc.5：`agent/session-start` 已移除，规则注入改挂 `agent/created`。
-- `peerDependencies` 更新为 `^0.2.2-rc.5`。详见 FORK-NOTES.md。

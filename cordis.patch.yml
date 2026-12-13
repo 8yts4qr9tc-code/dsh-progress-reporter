@@ -4,4 +4,7 @@
       config:
         enabled: true
         intervalSeconds: 60
+        minReportIntervalSeconds: 30
+        maxRemindersPerTurn: 3
+        backoffMultiplier: 2
         includeSubagents: false

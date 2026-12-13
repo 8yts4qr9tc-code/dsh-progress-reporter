@@ -4,29 +4,30 @@
 
 Adds Codex-style progress communication to long-running DeepSeek Harness tasks: updates follow elapsed time and meaningful work states, never a mechanical tool-call count.
 
+Target client: **USTC TokenWorks 0.2.207 (bundled DSH 0.2.2-rc.5)**. The package declares `engines.dsh = "0.2.2-rc.5"`; DSH's install compatibility check rejects any other runtime version.
+
 ## Features
 
-- Seeds a reporting policy at session start so the model updates users after meaningful phases, at blockers or decisions, and before lengthy work.
-- Requests a progress update at the next official step boundary after about 60 seconds without visible assistant text.
-- Never triggers on a fixed number of tool calls or narrates every routine operation.
-- Asks for a concise update covering completed work, current work, and the next step or blocker.
-- Lets the agent continue automatically after reporting and preserves the official Goal workflow.
+- Seeds a short reporting policy when a new session starts: state the plan before complex work, and send 1-3 sentences after meaningful phases, blockers, plan changes, or long silence.
+- Requests a progress update at the next safe pre-step boundary after about 60 seconds without visible assistant text. Consecutive silence backs off 60 → 120 → 240 seconds, at most 3 forced reminders per user turn.
+- Treats only official `agent/assistant-stream` `text-delta` chunks and non-empty text blocks in final `assistant/message` events as user-visible text; reasoning and tool arguments never reset the silence timer.
+- Checks the persisted history before seeding a resumed session, so the policy is not injected twice. After compaction folds the policy away, the next pre-step restores it inside the same request, without an extra model step.
 - Excludes subagents by default to avoid noisy concurrent updates.
-- Runs locally with no network calls, storage, credentials, or API keys.
+- Runs locally with no network calls, storage, credentials, or API keys, and never starts an LLM request on its own.
 
-The plugin injects a model-facing checkpoint at an official pre-step boundary. It does not fabricate assistant messages or modify DeepSeek Harness core code.
+The plugin only queues a `progress-reporter` `notice` source message for an official pre-step boundary. It does not fabricate user or assistant messages, and it does not modify DeepSeek Harness core code. The notice renders as a collapsible injected-context row in the chat UI.
 
 ## Install
 
-This plugin is not installed by default with Harness Desktop. Install it only when you choose to use it.
+This plugin is not installed by default with Harness Desktop.
 
-In Harness Desktop:
+In USTC TokenWorks Desktop, open **Settings → DSH Plugins**, install the local package or development directory, then restart the client.
 
-1. Open **Settings → DSH Plugin Marketplace**.
-2. Search for `dsh-progress-reporter`.
-3. Install it and restart Harness.
+For isolated local verification, install into a test profile only:
 
-Repositories carrying the GitHub `dsh-plugin` topic are automatically indexed by the community marketplace.
+```bash
+pnpm --dir <profile> add /path/to/dsh-progress-reporter-v0.2.2.tgz
+```
 
 ## Configuration
 
@@ -36,25 +37,48 @@ Defaults live in `cordis.patch.yml`:
 config:
   enabled: true
   intervalSeconds: 60
+  minReportIntervalSeconds: 30
+  maxRemindersPerTurn: 3
+  backoffMultiplier: 2
   includeSubagents: false
 ```
 
-Restart DSH Web after changing configuration.
+| Option | Meaning |
+|---|---|
+| `enabled` | Enable the plugin (default `true`) |
+| `intervalSeconds` | First silence reminder; 15-3600 seconds, default 60 |
+| `minReportIntervalSeconds` | Minimum gap between reminders; 5-3600 seconds, default 30 |
+| `maxRemindersPerTurn` | Forced reminders per user turn; 1-10, default 3 |
+| `backoffMultiplier` | Silence backoff factor; 1-4, default 2 |
+| `includeSubagents` | Also remind subagents; default `false` |
+
+Restart DSH after changing configuration.
+
+## How it works
+
+- `agent/created`: fires for new and resumed sessions. The plugin reads `session.deriveMessages()`; if the history already contains its policy message it does nothing, otherwise it queues one policy notice through `agent.inject()`.
+- `agent/assistant-stream` / `session/event`: only non-empty `text-delta` chunks or `assistant/message` events with a non-empty text block count as visible output.
+- `agent/pre-step`: after `next()`, the plugin appends its notice while preserving every other decision field. It never injects on `reject`, aborted signals, or the boundary where a turn is about to end without a model call.
+- `session/event` `compaction/end`: records that the policy must be re-checked; the next pre-step restores it in the same request, so no extra LLM request is made.
 
 ## Limitations
 
-- Checkpoints occur only at step boundaries. The plugin cannot interrupt one long model request or tool execution.
-- Progress text is generated by the active model. If a model ignores a checkpoint, the plugin retries after another full silence interval.
-- Requires DeepSeek Harness `0.1.0-rc.7` or a compatible newer version.
+- Checkpoints only happen at step boundaries. A single long model request or tool call is never interrupted, and the plugin does not fabricate mid-call progress.
+- The update text is generated by the current model. A model that ignores instructions may be late; the plugin retries after the next backoff interval.
+- Verified against DSH 0.2.2-rc.5 only. Unverified hosts, including 0.3.x, are rejected by `engines.dsh` and need separate adaptation.
+- Policy injection, notices, and model-written updates cost a small number of context tokens; the plugin itself does not add model requests.
 
-## Privacy
+## Privacy and security
 
-No network access, cloud service, credentials, or persistent data. The plugin only reads agent lifecycle events and injects model-facing progress checkpoint notices.
+- Network: none
+- Cloud: none
+- Credentials: none
+- Persistence: none
+- Permissions: read agent lifecycle and streaming text events, inject model-facing progress notices
 
 ## Development
 
 ```bash
-npm install
 npm test
 ```
 

@@ -4,29 +4,30 @@
 
 让 DeepSeek Harness 在长任务中采用 Codex 式进度沟通：按时间和有意义的工作状态汇报，而不是按工具调用次数机械报数。
 
+目标客户端：**USTC TokenWorks 0.2.207（内置 DSH 0.2.2-rc.5）**。插件通过 `engines.dsh = "0.2.2-rc.5"` 声明唯一验证过的宿主范围，其他版本会被 DSH 的安装兼容性检查拒绝。
+
 ## 功能
 
-- 会话开始时注入进度沟通规则：完成有意义的阶段、遇到阻塞、需要用户决定或准备开始较长工作时主动汇报。
-- 超过约 60 秒没有可见文字时，在下一个官方步骤边界请求一次进度汇报。
-- 不按固定工具调用次数触发，也不逐条播报常规操作。
-- 要求模型用当前会话语言简短说明“已完成、正在做、下一步或阻塞”。
-- 汇报后继续自动工作，不打断官方 Goal 机制。
+- 新会话创建时注入一段简短的进度沟通规则：复杂任务开始前说明计划，完成有意义阶段、遇到阻塞、计划变化或长时间无可见文字时用 1–3 句话汇报。
+- 静默约 60 秒后，在下一个安全步骤边界请求一次进度汇报；连续静默按 60 → 120 → 240 秒退避，每个用户 turn 最多 3 次。
+- 通过官方 `agent/assistant-stream` 的 `text-delta` 以及最终 `assistant/message` 判断真实用户可见文本；内部 reasoning、工具参数不会重置静默计时。
+- 恢复会话前先检查已持久化历史，已有规则时不重复注入；上下文压缩把规则折叠掉后，才在同一 pre-step 请求中补回，不额外增加模型 step。
 - 默认只作用于主代理，避免多个子代理同时刷屏。
-- 完全本地运行，不联网、不保存会话、不需要 API Key。
+- 完全本地运行，不联网、不保存会话、不需要 API Key，不自行发起 LLM 请求。
 
-插件只在模型进入下一步前插入进度检查点，不伪造模型消息，也不修改 DeepSeek Harness 核心代码。
+插件只把来源为 `progress-reporter`、形式为 `notice` 的上下文消息排队到官方 pre-step 边界，不伪造用户或 assistant 消息，也不修改 DeepSeek Harness 核心代码。界面中它显示为可折叠的 injected-context 行。
 
 ## 安装
 
 本插件不是 Harness Desktop 默认插件，仅在用户主动选择时安装。
 
-在 Harness Desktop 中打开：
+在 USTC TokenWorks Desktop 中打开 **设置 → DSH 插件**，选择本地插件包或开发目录安装，然后重启客户端。
 
-1. **设置 → DSH 插件市场**。
-2. 搜索 `dsh-progress-reporter`。
-3. 点击安装并重启 Harness。
+本地开发验证使用隔离 profile，不直接覆盖生产配置：
 
-本仓库带有 GitHub topic `dsh-plugin` 后，会被社区市场定时自动收录。
+```bash
+pnpm --dir <profile> add /path/to/dsh-progress-reporter-v0.2.2.tgz
+```
 
 ## 配置
 
@@ -36,25 +37,36 @@
 config:
   enabled: true
   intervalSeconds: 60
+  minReportIntervalSeconds: 30
+  maxRemindersPerTurn: 3
+  backoffMultiplier: 2
   includeSubagents: false
 ```
 
 | 配置 | 含义 |
 |---|---|
-| `intervalSeconds` | 最长无可见文字时间，范围 15–3600 秒 |
-| `includeSubagents` | 是否也要求子代理汇报 |
+| `enabled` | 是否启用插件，默认 `true` |
+| `intervalSeconds` | 首次静默提醒时间，范围 15–3600 秒，默认 60 |
+| `minReportIntervalSeconds` | 两次提醒的最小间隔，范围 5–3600 秒，默认 30 |
+| `maxRemindersPerTurn` | 单个用户 turn 最多强制提醒次数，范围 1–10，默认 3 |
+| `backoffMultiplier` | 连续静默的退避倍数，范围 1–4，默认 2 |
+| `includeSubagents` | 是否也要求子代理汇报，默认 `false` |
 
-修改配置后需要重启 DSH Web。
+修改配置后需要重启 DSH。
 
 ## 工作方式
 
-插件监听官方 `agent/session-start`、`agent/pre-step` 与 `session/event` 扩展点。会话开始时，它把 Codex 式沟通规则作为模型上下文注入；达到静默时间后，在下一步前追加一条折叠的插件 notice。检测到可见 assistant 文本后，静默计时立即重置。
+- `agent/created`：新会话、恢复会话都会触发。插件读取 `session.deriveMessages()`，若历史中已有本插件的策略消息则跳过；否则通过 `agent.inject()` 排队一条策略 notice。
+- `agent/assistant-stream` / `session/event`：只有非空 `text-delta` 或含非空 text 块的 `assistant/message` 才算用户可见文本。
+- `agent/pre-step`：调用 `next()` 后，在不破坏其他插件 decision 字段的前提下追加 notice；reject、abort 和“turn 即将空结束”的边界不注入。
+- `session/event` 的 `compaction/end`：只记录“需要重新确认策略”的标记，下一次 pre-step 在同一请求中补回，避免额外 LLM 请求。
 
 ## 限制
 
-- 进度检查只能发生在步骤边界。单次模型请求或单个工具调用本身持续很久时，插件不会强行中断它。
-- 汇报内容由当前模型生成；极少数不遵循指令的模型可能延迟，插件会在下一次完整静默间隔后再次提醒。
-- 需要 DeepSeek Harness `0.1.0-rc.7` 或更高兼容版本。
+- 进度检查只能发生在步骤边界。单次模型请求或单个工具调用本身持续很久时，插件不会强行中断它，也不会伪造中途进度。
+- 汇报内容由当前模型生成；不遵循指令的模型可能延迟，插件会在下一次退避间隔后再次提醒。
+- 已在本机验证宿主为 DSH 0.2.2-rc.5。0.3.x 等未验证宿主会被 `engines.dsh` 拒绝安装，需另行适配。
+- 规则注入、notice 和模型生成的汇报会带来少量上下文 Token 成本；插件本身不额外发起模型请求。
 
 ## 隐私与安全
 
@@ -62,12 +74,11 @@ config:
 - 云端服务：无
 - 凭据：无
 - 持久化：无
-- 权限：只读取代理生命周期事件，并注入模型可见的进度检查点
+- 权限：只读取代理生命周期与流式文本事件，并注入模型可见的进度 notice
 
 ## 开发
 
 ```bash
-npm install
 npm test
 ```
 
