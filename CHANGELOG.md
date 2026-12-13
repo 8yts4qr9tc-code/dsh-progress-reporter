@@ -12,7 +12,11 @@
 - Back off consecutive silence checkpoints as 60 → 120 → 240 seconds, cap forced reminders at 3 per user turn, and reset the turn cap only on a real user message.
 - Keep per-agent state in `WeakMap`s, clean it in `agent/disposed`, and exclude subagents by default.
 - New `progress-reporter` message source kind with `form: 'notice'` and a bounded summary; legacy `plugin`-kind policies are still recognised.
-- Rewrite the unit suite (18 tests) around controllable time, waterfall contract, lifecycle dedupe, compaction, concurrency, and subagent isolation.
+- Rewrite the unit suite (21 tests) around controllable time, waterfall contract, lifecycle dedupe, compaction, concurrency, subagent isolation, disabled-plugin skill gating and the `assistant/message` visible-text fallback.
+- When `enabled: false` the plugin no longer reads its bundled `skills/long-running-task/SKILL.md` and registers nothing, so a disabled plugin contributes no permissions.
+- Disclose the bundled SKILL.md read in `dsh.disclosure.permissions` and in both READMEs.
+- Document the two delivery boundaries explicitly: the startup policy goes through `agent.inject()` into the next-step inbox, checkpoints go through the `agent/pre-step` waterfall.
+- Separate the three token-cost sources in the READMEs: 0 model requests from the plugin, ~250–300 tokens for the one-time policy notice, ~130–180 tokens per checkpoint; background-job polling and model-written updates are ordinary conversation steps, not plugin overhead.
 
 ## 0.2.1-local.1 - 2026-12-13
 
