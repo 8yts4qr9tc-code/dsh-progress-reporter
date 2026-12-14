@@ -29,32 +29,32 @@ start() {
   echo 0 > "$ROOT/fault"
   (
     total=500
+    base_sleep="${BASE_SLEEP:-1.5}"
+    sft_sleep="${SFT_SLEEP:-3.5}"
     for i in $(seq 5 5 $total); do
-      if [ "$(cat "$STATE")" = "base" ]; then
-        echo "phase=base step=$i/$total loss=0.4$((i % 9)) sim=true" >> "$LOG"
-        if [ "$i" -ge "$total" ]; then
-          echo "phase=base_done step=500/500 exit=0 sim=true" >> "$LOG"
-          echo "sft" > "$STATE"
-        fi
-      else
-        # The 601 phase is deliberately slower than Base.
-        sleep 0.4
-        echo "phase=sft601 step=$i/500 speed=0.55x_base sim=true" >> "$LOG"
-        if [ "$(cat "$ROOT/fault")" = "1" ]; then
-          echo "phase=sft601 error=PermissionError path=snapshots/base.jsonl sim=true" >> "$LOG"
-          echo 0 > "$ROOT/fault"
-          echo "awaiting_fix" > "$STATE"
-          sleep 6
-          echo "phase=sft601 fix=published_via_temp_and_replace sim=true" >> "$LOG"
-          echo "sft" > "$STATE"
-        fi
-        if [ "$i" -ge 320 ]; then
-          echo "phase=sft601 step=$i/500 note=slower_than_base sim=true" >> "$LOG"
-        fi
+      echo "phase=base step=$i/$total loss=0.4$((i % 9)) sim=true" >> "$LOG"
+      sleep "$base_sleep"
+    done
+    echo "phase=base_done step=500/500 exit=0 sim=true" >> "$LOG"
+    echo "sft" > "$STATE"
+    for i in $(seq 5 5 $total); do
+      # The 601 phase is deliberately slower than Base.
+      sleep "$sft_sleep"
+      echo "phase=sft601 step=$i/$total speed=0.55x_base sim=true" >> "$LOG"
+      if [ "$(cat "$ROOT/fault")" = "1" ]; then
+        echo "phase=sft601 error=PermissionError path=snapshots/base.jsonl sim=true" >> "$LOG"
+        echo 0 > "$ROOT/fault"
+        echo "awaiting_fix" > "$STATE"
+        sleep 6
+        echo "phase=sft601 fix=published_via_temp_and_replace sim=true" >> "$LOG"
+        echo "sft" > "$STATE"
       fi
-      sleep 0.2
+      if [ "$i" -ge 320 ]; then
+        echo "phase=sft601 step=$i/$total note=slower_than_base sim=true" >> "$LOG"
+      fi
     done
     echo "phase=done artifacts=model_601 snapshot_base sim=true" >> "$LOG"
+    echo "done" > "$STATE"
   ) &
   echo $! > "$ROOT/pid"
   echo "started (pid $!) log=$LOG"

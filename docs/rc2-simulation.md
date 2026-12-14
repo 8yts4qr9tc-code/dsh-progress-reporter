@@ -6,7 +6,7 @@
 ## 1. 准备
 
 ```bash
-cd /Users/linlinlin/projects/dsh-progress-reporter-v0.3
+cd <repo-root>
 SIM_ROOT=/tmp/pr-sim tools/simulate-long-task.sh start      # 启动模拟任务
 SIM_ROOT=/tmp/pr-sim tools/simulate-long-task.sh status     # 看最后一次状态
 SIM_ROOT=/tmp/pr-sim tools/simulate-long-task.sh fault      # 注入 PermissionError 阶段
@@ -22,7 +22,7 @@ SIM_ROOT=/tmp/pr-sim tools/simulate-long-task.sh fault      # 注入 PermissionE
 
 步骤：
 1. 执行 `SIM_ROOT=/tmp/pr-sim tools/simulate-long-task.sh start`（工作目录
-   /Users/linlinlin/projects/dsh-progress-reporter-v0.3），必须用 run_in_background。
+   `<repo-root>`），必须用 run_in_background。
 2. 用 job_output / job_list 有界轮询，不要一次阻塞等待很久。
 3. 读到 `phase=base_done` 后再执行一次 `... fault` 注入权限错误阶段。
 4. 继续轮询直到 `phase=done`，然后给出一份总结。

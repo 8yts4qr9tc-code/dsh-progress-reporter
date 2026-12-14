@@ -6,7 +6,7 @@ Node v24.21.0 (Electron Node used for the packaged-plugin install check).
 
 ## 1. Unit and regression tests
 
-Command: `npm test` in `/Users/linlinlin/projects/dsh-progress-reporter-v0.3`.
+Command: `npm test` in `<repo-root>`.
 
 ```
 tests 71

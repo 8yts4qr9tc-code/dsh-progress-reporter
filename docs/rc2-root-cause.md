@@ -4,7 +4,7 @@ Scope: why the user received no assistant progress text during Clinical Phase 09
 (2026-12-14, ~36 minutes), and which host contracts rc.2 may rely on.
 
 Evidence sources: the real session log
-`$DSH_HOME/sessions/--Users-linlinlin-projects-Clinical--/session-0ba6238b-6849-45e8-8f49-283e9fa2369e/session.v4.jsonl.zstd`
+`$DSH_HOME/sessions/<workspace>/session-<redacted>/session.v4.jsonl.zstd`
 (append-only zstd frames; decoded frame by frame, 21 345 events), the installed
 production build `profiles/desktop/node_modules/dsh-progress-reporter@0.3.0-local.1`,
 and the host packages extracted read-only from `app.asar` (`dsh-agent`,

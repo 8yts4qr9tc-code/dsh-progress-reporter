@@ -169,3 +169,12 @@ the Git commit.
 * Artifact: `dsh-progress-reporter-0.3.0-rc.4.tgz`
   (`4ca5b13e1164302022fb367a2909ac3f4b11bbd9feca7e63dc01e6e8fd978b78`), tag `v0.3.0-rc.4`.
   `v0.3.0-rc.3` and `dsh-progress-reporter-0.3.0-rc.3.tgz` preserved untouched.
+* Real-model Desktop acceptance (2026-12-14, USTC TokenWorks 0.3.1 Desktop): **PASS**.
+  14m54s live run; context injected, bundled `long-running-task` skill loaded, 7
+  incremental visible Chinese progress updates + final report, covering anomaly
+  diagnosis, `base` metrics, `sft601` transition, `PermissionError` + recovery, and
+  completion without fabrication or unnecessary confirmation pauses.
+* Pre-publish hygiene: sanitized personal home paths and private session UUID in
+  `docs/`; fixed `tools/simulate-long-task.sh` (`sft601` loop unreachable bug; `tools/`
+  is excluded from npm tarball so `dsh-progress-reporter-0.3.0-rc.4.tgz` is unchanged);
+  updated `docs/release-steps.md` for `0.3.0-rc.4`.
