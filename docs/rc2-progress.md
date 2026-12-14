@@ -26,19 +26,81 @@ the Git commit.
 * Open: whether the Desktop rendered committed text (NOT VERIFIED offline); whether the
   model complies once a reminder is actually delivered (Phase I).
 
-## Phase B — redacted diagnostics (pending)
+## Phase B — redacted diagnostics (done)
+* `debugTrace` (default false) and `debugMaxEvents` (10–2000, default 200) added;
+  `createDiagnostics(ctx, config)` keeps a bounded ring buffer, emits at most 40
+  one-line JSON records per 60 s window through `logger.debug` (falling back to
+  `logger.info`, never `warn`, never throwing) and is a no-op when disabled.
+* Field whitelist `DEBUG_FIELDS`; ids are sha256-truncated (`hashId`); no user
+  text, assistant text, reasoning, tool arguments or credentials can reach it.
+* Verified by `test/rc2-behavior.test.js` (silence when off, whitelist, bounded
+  buffer, per-minute budget, no text leakage).
+* Limit recorded: the host logger's own retention is unknown; reading diagnostics
+  requires the Desktop log location, so the plugin never writes its own file.
 
-## Phase C — token bucket budget (pending)
+## Phase C — token bucket budget (done)
+* Defaults now `reminderBucketCapacity 3`, `reminderRefillSeconds 300`,
+  `maxBackoffSeconds 300`, `toolStepAccelerator 6`; `remindersThisTurn` no longer
+  caps a turn unless the deprecated `maxRemindersPerTurn` is explicitly re-armed
+  with `legacyReminderCap: true` (default false).
+* `refillBudget` is fractional, clock-rollback safe (never rewinds `lastRefillAt`),
+  clamped to capacity; tokens are spent only when a checkpoint is committed.
+* `resetOnUserTask` no longer refills the bucket; a new task tops up to exactly 1
+  token (`NEW_TASK_FLOOR_TOKENS`) at most once per 300 s
+  (`NEW_TASK_FLOOR_COOLDOWN_MS`), after reconciling the pending checkpoint and
+  after natural refill, and only for a real, previously unseen direct user
+  message id (bounded 64-id window, never content hashing).
+* `agent/created` with source `resume`/`clear`/`compaction` starts with at most
+  one token, so repeated resume cannot farm reminders.
 
-## Phase D — backoff and response state machine (pending)
+## Phase D — backoff and response state machine (done)
+* `backoffDelayMs` = min(max(base, `maxBackoffSeconds`), base * multiplier^min(n,16)).
+* `evaluateReminder` returns `{ok, reason, silentMs, delayMs}` with reasons
+  `disabled` / `pending-checkpoint` / `legacy-cap` / `budget` / `interval` /
+  `tool-steps` / `cooldown`; the tool-step accelerator only fires before the
+  interval branch when `silentReminders === 0`, at least
+  `toolStepAccelerator` silent tool steps are counted, and
+  `minReportIntervalSeconds` has elapsed.
+* `commitCheckpoint` records `awaiting {id, turn, step, level}`; `settleAwaiting`
+  resolves it from `agent/assistant-stream` end frames and `assistant/attempt`
+  events as `answered` / `unanswered` / `unknown`; UNKNOWN delivery never
+  escalates and never counts as a confirmed model-ignored reminder.
+* Level 2 wording is used only from `consecutiveUnanswered >= 2`.
 
-## Phase E — text detection, dedupe, policy versioning (pending)
+## Phase E — text, dedupe, policy versioning (done)
+* Visible text = `agent/assistant-stream` `text-delta` chunks or `assistant/message`
+  text blocks with non-whitespace content; reasoning, tool calls, tool results
+  and notices never reset silence. No minimum length: a short Chinese line counts.
+* Dedupe by `message.id` in a bounded set; identical text with a different id is a
+  new task. Plugin notices, `time-context`, `agent-instructions`, Goal
+  continuations and tool results are not direct user messages.
+* `policyVersionOf` distinguishes legacy (0), rc.1 (1) and rc.2 (2);
+  `sessionHasPolicy(session, version)` returns true only at or above the requested
+  version, so an old-session resume injects rc.2 exactly once, and compaction
+  restores it exactly once.
 
-## Phase F — policy and delivery (pending)
+## Phase F — policy and delivery (done, placement unchanged)
+* Policy text rewritten for rc.2: plan first, milestones/anomalies/fixes, 1–3
+  sentences as visible assistant text, remote/long-job guidance, explicit
+  silence requests respected, "final report" not treated as silence, no
+  fabrication, no reasoning exposure.
+* Level 1 and Level 2 checkpoint wording implemented and distinct.
+* Injection position deliberately unchanged (`[...notices, ...decision.messages]`):
+  the host appends every decision message as a `user/message` and builds the same
+  step's request from the derived history, so the position is legal, and no
+  evidence justified moving it into the tail (see rc2-root-cause.md).
 
 ## Phase G — long-running skill (pending)
 
-## Phase H — unit and regression tests (pending)
+## Phase H — unit and regression tests (done for B–F)
+* `npm test`: 61 tests, 61 pass (34 legacy cases modernised + 27 new rc.2 cases).
+* Legacy file changes are intentional semantic updates (bucket instead of per-turn
+  cap, policy v2, lazy state); no test was deleted to hide a regression.
+* New `test/rc2-behavior.test.js` covers virtual 36 min and 2 h timelines, budget
+  exhaustion and refill, floor and cooldown, dropped proposals, unreadable
+  history, response correlation, escalation, accelerator, dedupe, resume,
+  compaction, waterfall passthrough, abort, disposal, lazy state, subagents and
+  diagnostics redaction.
 
 ## Phase I — real host acceptance (pending)
 

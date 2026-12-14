@@ -6,9 +6,15 @@ import {
   hasVisibleAssistantText,
   isVisibleStreamChunk,
   shouldRequestProgress,
+  evaluateReminder,
+  backoffDelayMs,
   createPolicyNotice,
+  policyVersionOf,
+  hasDeprecatedReminderCap,
+  sessionHasPolicy,
   readSkillBody,
   installSkill,
+  DEPRECATED_DEFAULTS,
 } from "../lib/index.js";
 
 const realNow = Date.now;
@@ -63,8 +69,8 @@ function createAgent(session) {
   };
 }
 
-function userMessage(text = "do the task") {
-  return { id: "u", role: "user", content: [{ type: "text", text }], source: { kind: "user" } };
+function userMessage(text = "do the task", id = "u") {
+  return { id, role: "user", content: [{ type: "text", text }], source: { kind: "user" } };
 }
 
 function assistantText(text = "working") {
@@ -137,36 +143,77 @@ function preStepAt(preStep, agent, now) {
 }
 
 test("normalizeConfig applies defaults and clamps", () => {
-  assert.deepEqual(normalizeConfig(), {
-    enabled: true,
-    intervalSeconds: 60,
-    minReportIntervalSeconds: 30,
-    maxRemindersPerTurn: 3,
-    backoffMultiplier: 2,
-    includeSubagents: false,
-  });
+  const defaults = normalizeConfig();
+  assert.equal(defaults.enabled, true);
+  assert.equal(defaults.intervalSeconds, 60);
+  assert.equal(defaults.minReportIntervalSeconds, 30);
+  assert.equal(defaults.backoffMultiplier, 2);
+  assert.equal(defaults.maxBackoffSeconds, 300);
+  assert.equal(defaults.reminderBucketCapacity, 3);
+  assert.equal(defaults.reminderRefillSeconds, 300);
+  assert.equal(defaults.toolStepAccelerator, 6);
+  assert.equal(defaults.includeSubagents, false);
+  assert.equal(defaults.debugTrace, false);
+  assert.equal(defaults.debugMaxEvents, 200);
+  assert.equal(defaults.legacyReminderCap, false);
+  // The deprecated rc.1 field is still parsed, but no longer enforced.
+  assert.equal(defaults.maxRemindersPerTurn, DEPRECATED_DEFAULTS.maxRemindersPerTurn);
+
   const low = normalizeConfig({
     intervalSeconds: 1,
     minReportIntervalSeconds: 1,
     maxRemindersPerTurn: 0,
     backoffMultiplier: 0,
+    maxBackoffSeconds: 1,
+    reminderBucketCapacity: -5,
+    reminderRefillSeconds: 1,
+    toolStepAccelerator: -3,
+    debugMaxEvents: 1,
     enabled: false,
   });
   assert.equal(low.intervalSeconds, 15);
   assert.equal(low.minReportIntervalSeconds, 5);
   assert.equal(low.maxRemindersPerTurn, 1);
   assert.equal(low.backoffMultiplier, 1);
+  assert.equal(low.maxBackoffSeconds, 15);
+  assert.equal(low.reminderBucketCapacity, 0);
+  assert.equal(low.reminderRefillSeconds, 30);
+  assert.equal(low.toolStepAccelerator, 0);
+  assert.equal(low.debugMaxEvents, 10);
   assert.equal(low.enabled, false);
+
   const high = normalizeConfig({
     intervalSeconds: 999999,
     minReportIntervalSeconds: 999999,
     maxRemindersPerTurn: 99,
     backoffMultiplier: 99,
+    maxBackoffSeconds: 99999999,
+    reminderBucketCapacity: 99,
+    reminderRefillSeconds: 99999999,
+    toolStepAccelerator: 9999,
+    debugMaxEvents: 99999,
+    debugTrace: true,
+    legacyReminderCap: true,
   });
   assert.equal(high.intervalSeconds, 3600);
   assert.equal(high.minReportIntervalSeconds, 3600);
   assert.equal(high.maxRemindersPerTurn, 10);
   assert.equal(high.backoffMultiplier, 4);
+  assert.equal(high.maxBackoffSeconds, 86400);
+  assert.equal(high.reminderBucketCapacity, 20);
+  assert.equal(high.reminderRefillSeconds, 86400);
+  assert.equal(high.toolStepAccelerator, 200);
+  assert.equal(high.debugMaxEvents, 2000);
+  assert.equal(high.debugTrace, true);
+  assert.equal(high.legacyReminderCap, true);
+
+  // Hostile input never throws and never escapes the safe defaults.
+  assert.doesNotThrow(() => normalizeConfig(null));
+  assert.doesNotThrow(() => normalizeConfig("nope"));
+  assert.equal(normalizeConfig({ reminderRefillSeconds: "300" }).reminderRefillSeconds, 300);
+  assert.equal(normalizeConfig({ intervalSeconds: Number.NaN }).intervalSeconds, 60);
+  assert.equal(hasDeprecatedReminderCap({ maxRemindersPerTurn: 4 }), true);
+  assert.equal(hasDeprecatedReminderCap({}), false);
 });
 
 test("visible assistant text ignores reasoning, tool calls and whitespace", () => {
@@ -263,8 +310,8 @@ test("startup injects one policy notice; resume with history does not", async ()
   assert.equal(resumed.injected.length, 0);
 });
 
-test("legacy generic plugin policy is recognised and not duplicated", async () => {
-  const { created } = setup();
+test("a legacy or rc.1 policy is upgraded exactly once", async () => {
+  const { preStep, created } = setup();
   const legacy = {
     id: "old",
     role: "user",
@@ -276,9 +323,31 @@ test("legacy generic plugin policy is recognised and not duplicated", async () =
       summary: "Codex-style progress policy / Codex 式进度规则",
     },
   };
-  const agent = createAgent(createSession({ messages: [legacy] }));
-  await at(0, () => created({ agent }));
-  assert.equal(agent.injected.length, 0);
+  const rc1 = {
+    ...legacy,
+    id: "rc1",
+    source: {
+      ...legacy.source,
+      kind: "progress-reporter",
+      purpose: "policy",
+    },
+  };
+  assert.equal(policyVersionOf(legacy), 0);
+  assert.equal(policyVersionOf(rc1), 1);
+
+  for (const previous of [legacy, rc1]) {
+    const agent = createAgent(createSession({ messages: [previous] }));
+    await at(0, () => created({ agent }));
+    assert.equal(agent.injected.length, 1);
+    const upgraded = agent.injected[0];
+    assert.equal(upgraded.source.purpose, "policy");
+    assert.equal(upgraded.source.policyVersion, 2);
+    assert.equal(policyVersionOf(upgraded), 2);
+    assert.equal(sessionHasPolicy(agent.session), true);
+    // The upgrade is committed and never repeats.
+    const again = await preStepAt(preStep, agent, 1000);
+    assert.equal(again.messages.length, 1);
+  }
 });
 
 test("compaction only restores a policy that the summary really removed", async () => {
@@ -325,37 +394,61 @@ test("reject and abort decisions pass through unchanged", async () => {
   assert.equal(calls, 1);
 });
 
-test("silence threshold and exponential backoff", async () => {
+test("silence threshold, capped backoff and token budget", () => {
   const config = normalizeConfig();
-  assert.equal(shouldRequestProgress({ lastVisibleAt: 0, remindersThisTurn: 0, silentReminders: 0 }, config, 59999), false);
-  assert.equal(shouldRequestProgress({ lastVisibleAt: 0, remindersThisTurn: 0, silentReminders: 0 }, config, 60000), true);
-  assert.equal(shouldRequestProgress({ lastVisibleAt: 0, lastReminderAt: 60000, remindersThisTurn: 1, silentReminders: 1 }, config, 179999), false);
-  assert.equal(shouldRequestProgress({ lastVisibleAt: 0, lastReminderAt: 60000, remindersThisTurn: 1, silentReminders: 1 }, config, 180000), true);
-  assert.equal(shouldRequestProgress({ lastVisibleAt: 0, lastReminderAt: 0, remindersThisTurn: 3, silentReminders: 2 }, config, 1000000), false);
+  const state = (extra = {}) => ({ lastVisibleAt: 0, silentReminders: 0, tokens: 3, ...extra });
+  assert.equal(shouldRequestProgress(state(), config, 59999), false);
+  assert.equal(shouldRequestProgress(state(), config, 60000), true);
+  assert.equal(shouldRequestProgress(state({ lastReminderAt: 60000, silentReminders: 1 }), config, 179999), false);
+  assert.equal(shouldRequestProgress(state({ lastReminderAt: 60000, silentReminders: 1 }), config, 180000), true);
+  // Backoff doubles but is capped, and an absurd counter cannot overflow.
+  assert.equal(backoffDelayMs({ silentReminders: 0 }, config), 60000);
+  assert.equal(backoffDelayMs({ silentReminders: 1 }, config), 120000);
+  assert.equal(backoffDelayMs({ silentReminders: 2 }, config), 240000);
+  assert.equal(backoffDelayMs({ silentReminders: 3 }, config), 300000);
+  assert.equal(backoffDelayMs({ silentReminders: 1000 }, config), 300000);
+  // The cap never drops below the base interval.
+  const slow = normalizeConfig({ intervalSeconds: 600, maxBackoffSeconds: 300 });
+  assert.equal(backoffDelayMs({ silentReminders: 5 }, slow), 600000);
+  // No token, no reminder, however long the silence is.
+  assert.equal(shouldRequestProgress(state({ tokens: 0 }), config, 10_000_000), false);
+  assert.equal(evaluateReminder(state({ tokens: 0 }), config, 10_000_000).reason, "budget");
+  // An outstanding proposal blocks a second one.
+  assert.equal(
+    evaluateReminder(state({ pendingCheckpoint: { id: "p" } }), config, 10_000_000).reason,
+    "pending-checkpoint",
+  );
 });
 
-test("one checkpoint after silence, backoff, then max three per turn", async () => {
+test("reminders keep coming after the third: the bucket refills", async () => {
   const { ctx, created, preStep } = setup();
   const agent = createAgent(createSession());
   await at(0, () => created({ agent }));
-  const run = (now) => at(now, () => preStep(
-    { agent, messages: [], signal: { aborted: false }, step: 2, turn: 1 },
-    async () => decision([{ source: { kind: "system-prompt" } }]),
-  ));
+  const run = (now) => preStepAt(preStep, agent, now);
   const propose = async (now) => {
     const result = await run(now);
     assert.equal(result.messages.length, 2);
     assert.equal(result.messages[0].source.purpose, "checkpoint");
     await commitCheckpoint(ctx, agent, result.messages[0], now);
+    return result.messages[0];
   };
 
   assert.equal((await run(59999)).messages.length, 1);
-  await propose(60000);
+  assert.equal((await propose(60000)).source.level, 1);
   assert.equal((await run(179999)).messages.length, 1);
-  await propose(180000);
+  assert.equal((await propose(180000)).source.level, 1);
   assert.equal((await run(419999)).messages.length, 1);
-  await propose(420000);
-  assert.equal((await run(1000000)).messages.length, 1);
+  // Two unanswered checkpoints are enough evidence to escalate.
+  assert.equal((await propose(420000)).source.level, 2);
+
+  // rc.1 stopped here forever. rc.2 keeps a bounded cadence: 300 s after the
+  // last committed checkpoint the next one is proposed and escalated.
+  assert.equal((await run(719999)).messages.length, 1);
+  assert.equal((await propose(720000)).source.level, 2);
+  assert.equal((await run(1_019_999)).messages.length, 1);
+  assert.equal((await propose(1_020_000)).source.level, 2);
+  assert.equal((await run(1_319_999)).messages.length, 1);
+  assert.equal((await propose(1_320_000)).source.level, 2);
 });
 
 test("visible stream text resets silence and backoff without resetting the turn count", async () => {
@@ -387,30 +480,39 @@ test("visible stream text resets silence and backoff without resetting the turn 
   assert.equal((await run(250000)).messages.length, 2);
 });
 
-test("a real user task resets the per-turn limit", async () => {
-  const { ctx, created, preStep } = setup();
+test("a new user task tops the bucket up to exactly one token, once per cooldown", async () => {
+  const { ctx, created, preStep } = setup({ reminderBucketCapacity: 1, reminderRefillSeconds: 3600 });
   const agent = createAgent(createSession());
   await at(0, () => created({ agent }));
-  const run = (now, messages) => at(now, () => preStep(
+  const run = (now, messages = [{ source: { kind: "system-prompt" } }]) => at(now, () => preStep(
     { agent, messages: [], signal: { aborted: false }, step: 2, turn: 1 },
     async () => decision(messages),
   ));
-  let result = await run(60000, [{ source: { kind: "system-prompt" } }]);
+
+  let result = await run(60000);
   assert.equal(result.messages.length, 2);
   await commitCheckpoint(ctx, agent, result.messages[0], 60000);
-  result = await run(180000, [{ source: { kind: "system-prompt" } }]);
-  assert.equal(result.messages.length, 2);
-  await commitCheckpoint(ctx, agent, result.messages[0], 180000);
-  result = await run(420000, [{ source: { kind: "system-prompt" } }]);
-  assert.equal(result.messages.length, 2);
-  await commitCheckpoint(ctx, agent, result.messages[0], 420000);
-  result = await run(1000000, [{ source: { kind: "system-prompt" } }]);
-  assert.equal(result.messages.length, 1);
 
-  result = await run(1000000, [userMessage("new task")]);
+  // A redelivered duplicate of an already counted user message grants nothing.
+  result = await run(61000, [userMessage("same again", "u")]);
   assert.equal(result.messages.length, 1);
-  result = await run(1060000, [{ source: { kind: "system-prompt" } }]);
-  assert.equal(result.messages.length, 2);
+  // A genuinely new user task tops the empty bucket back up to one token.
+  result = await run(62000, [userMessage("next step", "t1")]);
+  assert.equal(result.messages.length, 1);
+  assert.equal((await run(121999)).messages.length, 1);
+  assert.equal((await run(122000)).messages.length, 2);
+  await commitCheckpoint(ctx, agent, result.messages[0], 122000);
+
+  // Inside the 300 s floor cooldown another new task gets nothing.
+  result = await run(200000, [userMessage("next step", "t2")]);
+  assert.equal(result.messages.length, 1);
+  result = await run(330000, [userMessage("next step", "t3")]);
+  assert.equal(result.messages.length, 1);
+  // After the cooldown the floor is available again.
+  result = await run(362000, [userMessage("next step", "t4")]);
+  assert.equal(result.messages.length, 1);
+  assert.equal((await run(421999)).messages.length, 1);
+  assert.equal((await run(422000)).messages.length, 2);
 });
 
 test("the plugin's own notice does not count as a new user task", async () => {
@@ -506,18 +608,20 @@ test("a lost commit event is reconciled from the session log exactly once", asyn
   assert.equal((await preStepAt(preStep, agent, 180000)).messages.length, 2);
 });
 
-test("the per-turn cap holds for committed checkpoints", async () => {
-  const { ctx, created, preStep } = setup();
+test("committed checkpoints spend one token and the bucket refills over time", async () => {
+  const { ctx, created, preStep } = setup({ reminderBucketCapacity: 1 });
   const agent = createAgent(createSession());
   await at(0, () => created({ agent }));
 
-  for (const now of [60000, 180000, 420000]) {
-    const result = await preStepAt(preStep, agent, now);
-    assert.equal(result.messages.length, 2);
-    await commitCheckpoint(ctx, agent, result.messages[0], now);
-  }
-  assert.equal((await preStepAt(preStep, agent, 1000000)).messages.length, 1);
-  assert.equal((await preStepAt(preStep, agent, 10000000)).messages.length, 1);
+  const first = await preStepAt(preStep, agent, 60000);
+  assert.equal(first.messages.length, 2);
+  await commitCheckpoint(ctx, agent, first.messages[0], 60000);
+
+  // Empty bucket: time alone cannot force a second notice.
+  assert.equal((await preStepAt(preStep, agent, 100000)).messages.length, 1);
+  assert.equal((await preStepAt(preStep, agent, 359999)).messages.length, 1);
+  // The single token refunded by reminderRefillSeconds unblocks it exactly once.
+  assert.equal((await preStepAt(preStep, agent, 360000)).messages.length, 2);
 });
 
 test("duplicate commit events do not double count", async () => {
