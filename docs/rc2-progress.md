@@ -141,3 +141,31 @@ the Git commit.
   Level 1, diagnostics silent, OK.
 * Version bumped to `0.3.0-rc.3` because the `v0.3.0-rc.2` tag and tarball are
   immutable and were already handed to review.
+
+## Final independent audit (0.3.0-rc.4)
+* P1 fixed: separated delivery evidence (`awaiting.delivery`: `confirmed` | `unknown`)
+  from budget reservation so an `unknown` delivery never escalates to `unanswered` or
+  Level 2; a late `session/event` `user/message` for the same checkpoint id can
+  upgrade delivery evidence without a second token charge.
+* P2 fixed (host-exact correlation): verified against app-bundled DSH 0.3.0-rc.1
+  `dsh-agent-loop/lib/index.js` — `start` frames bind `attemptId` for `{turn, step}`,
+  `chunk` frames match strictly by bound `attemptId`, durable `assistant/message`
+  settles `{turn, step}` (with `interrupted: true` treated as `unknown`),
+  `assistant/attempt` clears only `attemptId` so retries stay correlated, and
+  advancing to a later step closes unsettled windows as `unknown`.
+* P2 fixed (budget & lifecycle): process-local `WeakMap` ledger preserves live
+  balance/silence/floor/dedupe across same-process HMR reloads; duplicate
+  `agent/created` is ignored; `agent/disposed` only unmaps `agentsBySession` if still
+  mapped to that agent; `seenUserMessages` is seeded from `session.deriveMessages()`;
+  id-less user messages neither earn budget nor reset silence.
+* P2 fixed (explicit silence): `POLICY_VERSION` bumped to 3; policy and Level 1/2
+  wording distinguish final-report and no-fixed-schedule requests from explicit
+  no-interim-updates requests.
+* Verified: 87/87 unit tests (Node v24.21.0, both repo and unpacked tarball), real
+  Cordis 4.2.0 36 min (8 checkpoints, max gap 300 s) & 120 min (25 checkpoints, max
+  gap 300 s), isolated `DSH_HOME` offline install/dump-config/Cordis-load/uninstall.
+* NOT VERIFIED: live-model acceptance and Desktop GUI rendering (isolated profile has
+  no credentials; production `~/.dsh` untouched).
+* Artifact: `dsh-progress-reporter-0.3.0-rc.4.tgz`
+  (`4ca5b13e1164302022fb367a2909ac3f4b11bbd9feca7e63dc01e6e8fd978b78`), tag `v0.3.0-rc.4`.
+  `v0.3.0-rc.3` and `dsh-progress-reporter-0.3.0-rc.3.tgz` preserved untouched.

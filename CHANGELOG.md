@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.3.0-rc.4 - 2026-12-14
+
+Final independent audit and hardening build. `0.3.0-rc.3` (tag `v0.3.0-rc.3`,
+`dsh-progress-reporter-0.3.0-rc.3.tgz`) is preserved untouched.
+
+- **P1 Delivery vs. response evidence separation.** `awaiting.delivery`
+  (`confirmed` vs. `unknown`) is now tracked independently from budget
+  reservation. When `reconcileCheckpoint()` cannot read derived history, a token
+  is still reserved conservatively as `unknown`, but a subsequent normally
+  completed text-free response settles as `unknown` rather than `unanswered` and
+  never escalates to Level 2. A late `session/event` `user/message` for that
+  exact checkpoint ID can still upgrade `delivery` to `confirmed` without a
+  second token charge.
+- **P2 Host-exact response correlation.** Aligned with the app-bundled DSH
+  0.3.0-rc.1 `dsh-agent-loop/lib/index.js` contract:
+  - `start` frames carry `{attemptId, turn, step}` and bind `awaiting.attemptId`
+    to the active attempt (re-bound on retry);
+  - `chunk` frames carry `{attemptId}` only and match strictly by bound
+    `attemptId`, so stale chunks from a failed attempt cannot answer a retry;
+  - `end` frames carry no `turn`/`step` and follow the synchronous durable
+    event, so settlement uses durable `session/event` `assistant/message`
+    (requiring finite `turn` and `step`, and treating `interrupted: true` as
+    `unknown`);
+  - `assistant/attempt` clears only `attemptId` so a retried step can still
+    settle, while advancing to a new step closes any unsettled window as
+    `unknown`.
+- **P2 Cross-lifecycle budget & state guards.**
+  - Process-local `WeakMap` budget ledger keyed by live `agent` object preserves
+    token balance, refill timestamp, silence clock, `floorAt`,
+    `seenUserMessages`, and `pendingCheckpoint` across same-process plugin hot
+    reloads (preventing reload token farming while keeping lazy creation for
+    pre-existing agents).
+  - Duplicate `agent/created` never overwrites existing live state.
+  - `agent/disposed` unmaps `agentsBySession` only when the mapping still points
+    to the disposed agent.
+  - `seenUserMessages` is seeded from `session.deriveMessages()` on fresh
+    creation/resume so replaying historical user IDs cannot claim the new-task
+    floor.
+  - Direct user messages without a stable `id` neither earn the budget floor nor
+    repeatedly reset the silence timer (`createUserMessage` in `@deepseek-ai/dsh-llm`
+    always assigns a stable `id`).
+- **P2 Explicit silence semantics (`POLICY_VERSION = 3`).** Policy and Level 1 /
+  Level 2 checkpoint wording explicitly distinguish a final-report request and a
+  no-fixed-schedule request (neither implies silence) from an explicit user
+  request for no interim updates (which is respected).
+- **Tests:** 87 pass on Node v24.21.0 (34 legacy + 37 rc.2/rc.3 + 16 rc.4 audit
+  cases), plus real Cordis 4.2.0 36 min / 120 min virtual-clock checks and
+  isolated `DSH_HOME` offline install/load verification. Live-model acceptance
+  and Desktop GUI rendering remain `NOT VERIFIED` offline.
+- **Artifact:** `dsh-progress-reporter-0.3.0-rc.4.tgz`.
+
 ## 0.3.0-rc.3 - 2026-12-14
 
 Correction build of the rc.2 line. `0.3.0-rc.2` (tag `v0.3.0-rc.2`,

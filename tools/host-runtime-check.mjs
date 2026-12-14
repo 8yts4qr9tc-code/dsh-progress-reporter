@@ -1,4 +1,4 @@
-// Real-runtime integration check for dsh-progress-reporter 0.3.0-rc.2.
+// Real-runtime integration check for dsh-progress-reporter 0.3.0-rc.4.
 //
 // Boots the plugin inside the REAL Cordis 4.2.0 runtime shipped in the USTC
 // TokenWorks bundle (read-only, via Electron's Node so the app.asar is readable)

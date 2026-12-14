@@ -329,11 +329,7 @@ test("a correlated response settles the reminder as unanswered without inventing
   const proposal = await harness.preStepAt(60000);
   const notice = proposal.messages.find((m) => m.source.purpose === "checkpoint");
   await commit(harness.ctx, harness.session, notice, 60000);
-  clock.now = 90000;
-  await harness.ctx.emit("agent/assistant-stream", {
-    agent: harness.agent,
-    frame: { type: "end", turn: 1, step: 2, outcome: { kind: "committed", eventType: "assistant/message" } },
-  });
+  await completeWithoutText(harness, 90000);
   const actions = jsonLines(harness.logs).filter((e) => e.event === "checkpoint");
   assert.ok(actions.some((e) => e.action === "unanswered"));
   assert.ok(!actions.some((e) => e.action === "visible"));

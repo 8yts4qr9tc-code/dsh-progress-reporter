@@ -10,6 +10,7 @@ import {
   backoffDelayMs,
   createPolicyNotice,
   policyVersionOf,
+  POLICY_VERSION,
   hasDeprecatedReminderCap,
   sessionHasPolicy,
   readSkillBody,
@@ -341,8 +342,8 @@ test("a legacy or rc.1 policy is upgraded exactly once", async () => {
     assert.equal(agent.injected.length, 1);
     const upgraded = agent.injected[0];
     assert.equal(upgraded.source.purpose, "policy");
-    assert.equal(upgraded.source.policyVersion, 2);
-    assert.equal(policyVersionOf(upgraded), 2);
+    assert.equal(upgraded.source.policyVersion, POLICY_VERSION);
+    assert.equal(policyVersionOf(upgraded), POLICY_VERSION);
     assert.equal(sessionHasPolicy(agent.session), true);
     // The upgrade is committed and never repeats.
     const again = await preStepAt(preStep, agent, 1000);
