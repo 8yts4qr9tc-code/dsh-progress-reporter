@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.3.0-rc.2 - 2026-12-14
+
+Fixes the failure mode where an agent could run for tens of minutes with only
+reasoning and tool calls and no user-visible progress text.
+
+- **Token bucket budget.** `maxRemindersPerTurn` no longer ends a turn's
+  reminders permanently. The bucket holds 3 tokens, refills one token per 300 s,
+  and spends a token only when the host commits a checkpoint. The old hard cap is
+  available only through the explicit `legacyReminderCap: true` opt-in.
+- **New-task floor.** A real new user task tops the bucket up to exactly one token
+  at most once per 300 s. Duplicate deliveries of the same `message.id`, plugin
+  notices, `time-context`, Goal continuations, retries and compaction never earn
+  it. Resume/clear/compaction start with at most one token.
+- **Backoff ceiling.** Silence backoff is 60 → 120 → 240 → 300 s and then capped;
+  a six-step `toolStepAccelerator` can bring the first reminder forward, never
+  past the budget, the minimum interval or the post-unanswered protection.
+- **Response state machine.** Checkpoints are correlated with
+  `agent/assistant-stream` frames and `assistant/attempt` events; unanswered,
+  answered, discarded and unknown outcomes are tracked separately, and an
+  unverifiable delivery never escalates to the Level 2 wording or counts as a
+  confirmed model-ignored reminder.
+- **Lazy per-agent state.** State is created on demand, so a plugin reload that
+  does not re-emit `agent/created` for a live agent can no longer leave the plugin
+  inert. Disposed agents are never resurrected.
+- **Text and policy versioning.** Only real assistant text (`text-delta` chunks or
+  non-blank text blocks) resets silence: reasoning, tool calls, tool results and
+  notices do not, and no minimum length is applied. Policies carry
+  `policyVersion: 2`; legacy and rc.1 policies are upgraded exactly once, and
+  compaction restores the current policy exactly once.
+- **Redacted diagnostics.** `debugTrace` (default off) emits whitelisted, hashed,
+  rate-limited JSON through the host logger; no user or assistant text, reasoning,
+  tool arguments or credentials are recorded, and no file or network side channel
+  is created.
+- Tests: 61 pass (34 modernised legacy cases + 27 new behaviour cases), including
+  virtual 36-minute and 2-hour silences, budget exhaustion/refill, dropped
+  proposals, unreadable history, correlation, dedupe, resume, compaction and
+  waterfall passthrough.
+- Artifact: `dsh-progress-reporter-0.3.0-rc.2.tgz`.
+
 ## 0.3.0-rc.1 - 2026-12-14
 
 First release candidate for the public repository.

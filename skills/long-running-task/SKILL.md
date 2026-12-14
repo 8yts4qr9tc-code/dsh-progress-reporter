@@ -32,6 +32,29 @@ Keep the conversation responsive and report only real, observed state.
 - If the log stops changing for longer than expected, say so and check the
   process/job status rather than assuming success.
 
+## Remote jobs over SSH
+
+- A local `ssh` exit says nothing about the remote process. Before relaunching,
+  prove the remote state: check the pid or log tail on the server, not just the
+  local command. Never start a second training or evaluation run to "retry".
+- If the server already has a task manager (tmux, nohup, a scheduler, a wrapper
+  script), reuse it and record the exact handle. Do not rewrite the training
+  command to change how it is detached.
+- Poll with bounded commands and a widening interval. Prefer one check that
+  reads progress, pid and the newest log lines over several separate calls.
+- Distinguish local DSH background jobs from remote processes in every report;
+  say which side produced a number.
+
+## Milestones worth a short update
+
+Report, in one or two sentences, when any of these becomes true and the user has
+not just been told: preflight finished, the job actually started, the first
+results or metrics appeared, a phase or checkpoint completed, an artifact was
+written or accepted, an anomaly appeared (OOM, NaN, permission error, repeated
+retry, stalled log), a notable slowdown or resource change was measured, a fix
+was applied, and the final completion with its artifacts. Merge neighbouring
+events into one message; never report every poll.
+
 ## Finishing
 
 - Check the exit code and inspect the artifacts the task promised.

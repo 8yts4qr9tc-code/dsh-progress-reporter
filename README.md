@@ -61,21 +61,34 @@ config:
   enabled: true
   intervalSeconds: 60
   minReportIntervalSeconds: 30
-  maxRemindersPerTurn: 3
   backoffMultiplier: 2
+  maxBackoffSeconds: 300
+  reminderBucketCapacity: 3
+  reminderRefillSeconds: 300
+  toolStepAccelerator: 6
   includeSubagents: false
+  debugTrace: false
+  debugMaxEvents: 200
 ```
 
 | 配置 | 含义 | 范围/默认 |
 | --- | --- | --- |
 | `enabled` | 是否启用 | 默认 `true` |
 | `intervalSeconds` | 首次静默提醒时间 | 15–3600，默认 60 |
-| `minReportIntervalSeconds` | 提醒间隔下限（见下方说明） | 5–3600，默认 30 |
-| `maxRemindersPerTurn` | 每个用户 turn 的强制提醒上限 | 1–10，默认 3 |
+| `minReportIntervalSeconds` | 提醒间隔下限 | 5–3600，默认 30 |
 | `backoffMultiplier` | 连续静默的退避倍数 | 1–4，默认 2 |
+| `maxBackoffSeconds` | 退避上限 | 15–86400，默认 300 |
+| `reminderBucketCapacity` | 令牌桶容量（可连续提醒次数） | 0–20，默认 3 |
+| `reminderRefillSeconds` | 每恢复 1 个令牌所需秒数 | 30–86400，默认 300 |
+| `toolStepAccelerator` | 连续多少个无正文工具步后可提前提醒（0 关闭） | 0–200，默认 6 |
 | `includeSubagents` | 是否也要求子代理汇报 | 默认 `false` |
+| `debugTrace` | 是否输出脱敏诊断 JSON | 默认 `false` |
+| `debugMaxEvents` | 诊断环形缓冲上限 | 10–2000，默认 200 |
+| `legacyReminderCap` | 是否重新启用旧的每轮硬上限（仅迁移用） | 默认 `false` |
+| `maxRemindersPerTurn` | **已废弃**，仅在 `legacyReminderCap: true` 时生效 | 1–10，默认 3 |
 
-实际等待时间：`delay = max(intervalSeconds, minReportIntervalSeconds) × backoffMultiplier ^ silentReminders`。因此 `minReportIntervalSeconds` 只有在大于 `intervalSeconds` 时才影响结果（默认 30 < 60，等价于不设）。
+实际等待时间：`delay = min(maxBackoffSeconds, max(intervalSeconds, minReportIntervalSeconds) × backoffMultiplier ^ silentReminders)`。
+提醒总量由令牌桶决定，而不是固定时间表：初始 3 个令牌，每 300 秒恢复 1 个，只有宿主真正提交检查点时才消耗令牌。因此“每小时最多 12 次”只是自然恢复速率，不是硬上限；新的用户任务最多额外补 1 个令牌（300 秒冷却）。
 
 ## 6. 工作原理
 

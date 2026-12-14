@@ -5,6 +5,11 @@
         enabled: true
         intervalSeconds: 60
         minReportIntervalSeconds: 30
-        maxRemindersPerTurn: 3
         backoffMultiplier: 2
+        maxBackoffSeconds: 300
+        reminderBucketCapacity: 3
+        reminderRefillSeconds: 300
+        toolStepAccelerator: 6
         includeSubagents: false
+        debugTrace: false
+        debugMaxEvents: 200

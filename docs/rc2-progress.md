@@ -90,18 +90,37 @@ the Git commit.
   step's request from the derived history, so the position is legal, and no
   evidence justified moving it into the tail (see rc2-root-cause.md).
 
-## Phase G — long-running skill (pending)
+## Phase G — long-running skill (done)
+* `skills/long-running-task/SKILL.md` keeps its structure and gained two sections:
+  remote jobs over SSH (a local `ssh` exit proves nothing about the remote process;
+  never relaunch without proving remote state; reuse the server's own task manager;
+  bounded polling; keep local job and remote process apart) and a milestone list
+  (preflight, real start, first results, phase/checkpoint complete, artifacts,
+  OOM/NaN/permission errors, slowdown, fix applied, completion).
+* Registration and degradation untouched: a missing `skills` service logs one
+  bounded warning and never breaks loading.
 
-## Phase H — unit and regression tests (done for B–F)
-* `npm test`: 61 tests, 61 pass (34 legacy cases modernised + 27 new rc.2 cases).
-* Legacy file changes are intentional semantic updates (bucket instead of per-turn
-  cap, policy v2, lazy state); no test was deleted to hide a regression.
-* New `test/rc2-behavior.test.js` covers virtual 36 min and 2 h timelines, budget
-  exhaustion and refill, floor and cooldown, dropped proposals, unreadable
-  history, response correlation, escalation, accelerator, dedupe, resume,
-  compaction, waterfall passthrough, abort, disposal, lazy state, subagents and
-  diagnostics redaction.
+## Phase I — real host acceptance (partial)
+* DONE: isolated-profile install of the packaged tarball (no version exemption),
+  packaged suite 61/61 inside the installed package, `--dump-config` shows the
+  rc.2 defaults, and `tools/host-runtime-check.mjs` runs the installed plugin in
+  the real Cordis 4.2.0 runtime from the app bundle:
+  - 36 min of silence → 8 checkpoints at 60/180/420/720/1020/1320/1620/1920 s,
+    max gap 300 s, levels 1,1,2,2,2,2,2,2;
+  - 120 min → 25 checkpoints, max gap 300 s;
+  - diagnostics silent with `debugTrace` off.
+* NOT VERIFIED: live-model A/B/C comparison (plugin off / rc.1 / rc.2) and Desktop
+  rendering. The isolated profile has no model credentials; a headless run was
+  cancelled after 90 s with no output. Simulation script + manual checklist are
+  delivered instead (`docs/rc2-test-report.md` sections 4-5).
 
-## Phase I — real host acceptance (pending)
-
-## Phase J — review, freeze, package (pending)
+## Phase J — review, freeze, package (done for the candidate)
+* Self-review instead of an independent sub-agent review (single-session run):
+  diff read back file by file, `git diff --staged` inspected before each commit,
+  no credentials or session logs in the tree, tarball contents verified to match
+  the working tree, packaged suite re-run from the tarball.
+* Known P2/P3 limits recorded rather than extended: Desktop rendering unverified;
+  host logger retention unknown; model compliance unverified; a single blocking
+  tool call still cannot emit visible text (by design).
+* Artifact: `dsh-progress-reporter-0.3.0-rc.2.tgz`, SHA256 in `SHA256SUMS`;
+  tag `v0.3.0-rc.2`. No push, no Release, no npm publish.

@@ -61,21 +61,34 @@ config:
   enabled: true
   intervalSeconds: 60
   minReportIntervalSeconds: 30
-  maxRemindersPerTurn: 3
   backoffMultiplier: 2
+  maxBackoffSeconds: 300
+  reminderBucketCapacity: 3
+  reminderRefillSeconds: 300
+  toolStepAccelerator: 6
   includeSubagents: false
+  debugTrace: false
+  debugMaxEvents: 200
 ```
 
 | Option | Meaning | Range / default |
 | --- | --- | --- |
 | `enabled` | Enable the plugin | `true` |
 | `intervalSeconds` | First silence reminder | 15-3600, default 60 |
-| `minReportIntervalSeconds` | Floor for the reminder gap (see below) | 5-3600, default 30 |
-| `maxRemindersPerTurn` | Forced reminders per user turn | 1-10, default 3 |
+| `minReportIntervalSeconds` | Floor for the reminder gap | 5-3600, default 30 |
 | `backoffMultiplier` | Silence backoff factor | 1-4, default 2 |
+| `maxBackoffSeconds` | Backoff ceiling | 15-86400, default 300 |
+| `reminderBucketCapacity` | How many reminders may burst | 0-20, default 3 |
+| `reminderRefillSeconds` | Seconds per recovered token | 30-86400, default 300 |
+| `toolStepAccelerator` | Text-free tool steps that allow an earlier reminder (0 disables) | 0-200, default 6 |
 | `includeSubagents` | Also remind subagents | `false` |
+| `debugTrace` | Emit redacted diagnostic JSON | `false` |
+| `debugMaxEvents` | Diagnostic ring buffer size | 10-2000, default 200 |
+| `legacyReminderCap` | Re-enable the old per-turn hard cap (migration only) | `false` |
+| `maxRemindersPerTurn` | **Deprecated**; only used with `legacyReminderCap: true` | 1-10, default 3 |
 
-Actual wait: `delay = max(intervalSeconds, minReportIntervalSeconds) × backoffMultiplier ^ silentReminders`. So `minReportIntervalSeconds` only matters when it is larger than `intervalSeconds` (default 30 < 60 is effectively unset).
+Actual wait: `delay = min(maxBackoffSeconds, max(intervalSeconds, minReportIntervalSeconds) × backoffMultiplier ^ silentReminders)`.
+How many reminders a turn can get is decided by the token bucket, not by a fixed schedule: three tokens at start, one token recovered every 300 s, and a token is spent only when the host really commits a checkpoint. "Twelve per hour" is therefore the natural recovery rate, not a hard cap; a genuinely new user task may add one token at most once per 300 s.
 
 ## 6. How it works
 
