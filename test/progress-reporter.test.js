@@ -438,17 +438,19 @@ test("reminders keep coming after the third: the bucket refills", async () => {
   assert.equal((await run(179999)).messages.length, 1);
   assert.equal((await propose(180000)).source.level, 1);
   assert.equal((await run(419999)).messages.length, 1);
-  // Two unanswered checkpoints are enough evidence to escalate.
-  assert.equal((await propose(420000)).source.level, 2);
+  // Committing a checkpoint is not evidence that the model ignored it: only a
+  // reliably correlated, normally completed response without text is. This test
+  // never delivers one, so every checkpoint stays at Level 1.
+  assert.equal((await propose(420000)).source.level, 1);
 
   // rc.1 stopped here forever. rc.2 keeps a bounded cadence: 300 s after the
-  // last committed checkpoint the next one is proposed and escalated.
+  // last committed checkpoint the next one is proposed again.
   assert.equal((await run(719999)).messages.length, 1);
-  assert.equal((await propose(720000)).source.level, 2);
+  assert.equal((await propose(720000)).source.level, 1);
   assert.equal((await run(1_019_999)).messages.length, 1);
-  assert.equal((await propose(1_020_000)).source.level, 2);
+  assert.equal((await propose(1_020_000)).source.level, 1);
   assert.equal((await run(1_319_999)).messages.length, 1);
-  assert.equal((await propose(1_320_000)).source.level, 2);
+  assert.equal((await propose(1_320_000)).source.level, 1);
 });
 
 test("visible stream text resets silence and backoff without resetting the turn count", async () => {

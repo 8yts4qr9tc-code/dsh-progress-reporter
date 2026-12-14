@@ -1,7 +1,7 @@
 # rc.2 design
 
 Status: implemented on branch `feat/progress-reporter-rc2`. Unit tests pass
-(61/61). Real-model behaviour remains NOT VERIFIED — see the test report.
+(71/71 in 0.3.0-rc.3). Real-model behaviour remains NOT VERIFIED — see the test report.
 
 ## Scope
 

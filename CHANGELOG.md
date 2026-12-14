@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.3.0-rc.3 - 2026-12-14
+
+Correction build of the rc.2 line. `0.3.0-rc.2` (tag `v0.3.0-rc.2`,
+`dsh-progress-reporter-0.3.0-rc.2.tgz`) was reviewed externally after release and
+is left untouched; every behaviour described in the 0.3.0-rc.2 entry below still
+applies. This build corrects three defects found in that review.
+
+- **P1-1 Response accounting.** Committing a checkpoint no longer counts as a
+  model-ignored response. `commitCheckpoint()` only spends a token, advances the
+  backoff counter and opens an awaiting window; `consecutiveUnanswered` rises only
+  when a response is correlated to the same turn/step **and** the stream settles as
+  `committed` + `assistant/message` **and** no meaningful text of that response was
+  seen. Failures, retries, aborts, `assistant/attempt` settlements (which carry no
+  success flag) and unreadable history are recorded as UNKNOWN and never counted.
+  Level 2 therefore needs two reliably correlated, normally completed, text-free
+  responses.
+- **P1-2 Text detection and correlation.** Progress text must contain at least one
+  letter or digit, so `。`, `!`, `...`, `———`, whitespace and control fragments no
+  longer reset silence, while `评测完成`, `OOM` and `601 112/500` still do (no length
+  threshold was introduced). Visible text only closes the awaiting window when it
+  belongs to the awaited turn/step; text from another step still updates the global
+  silence clock but cannot confirm a pending checkpoint.
+- **P2 Budget lifecycle.** `resume`, `clear` and `compaction` start with an empty
+  bucket instead of one token, so repeated resume or hot reload cannot mint a
+  reminder; lazy state creation (the rc.2 fix for a missed `agent/created`) keeps
+  its one-token start but never a full bucket. The new-task floor is clamped by
+  `reminderBucketCapacity` (0 disables it) and requires a stable `message.id`, so an
+  id-less user message never earns budget.
+- Tests: 71 pass (34 modernised legacy cases + 37 behaviour cases), including
+  escalation-only-on-correlated-evidence, UNKNOWN/failed/aborted/duplicate end
+  events, punctuation-only text, text from another step, resume budget, zero
+  capacity and id-less user messages.
+- Artifact: `dsh-progress-reporter-0.3.0-rc.3.tgz`.
+
 ## 0.3.0-rc.2 - 2026-12-14
 
 Fixes the failure mode where an agent could run for tens of minutes with only
@@ -12,32 +46,41 @@ reasoning and tool calls and no user-visible progress text.
 - **New-task floor.** A real new user task tops the bucket up to exactly one token
   at most once per 300 s. Duplicate deliveries of the same `message.id`, plugin
   notices, `time-context`, Goal continuations, retries and compaction never earn
-  it. Resume/clear/compaction start with at most one token.
+  it. Resume, clear and compaction start with an empty bucket: the derived
+  history carries no per-notice timestamps, so the balance is not reconstructed
+  and repeated resume can never mint a fresh budget.
 - **Backoff ceiling.** Silence backoff is 60 → 120 → 240 → 300 s and then capped;
   a six-step `toolStepAccelerator` can bring the first reminder forward, never
   past the budget, the minimum interval or the post-unanswered protection.
-- **Response state machine.** Checkpoints are correlated with
-  `agent/assistant-stream` frames and `assistant/attempt` events; unanswered,
-  answered, discarded and unknown outcomes are tracked separately, and an
-  unverifiable delivery never escalates to the Level 2 wording or counts as a
-  confirmed model-ignored reminder.
+- **Response state machine.** A checkpoint is committed (budget spent, window
+  opened) and then settled separately. The confirmed-unanswered count rises only
+  when a response is tied to the same turn/step **and** the stream reports
+  `committed` + `assistant/message` **and** no meaningful text of that response
+  was observed. Failures, retries, aborts, `assistant/attempt` settlements,
+  unreadable history and unknown delivery never raise it, so Level 2 needs two
+  reliably correlated text-free responses rather than three arbitrary commits.
 - **Lazy per-agent state.** State is created on demand, so a plugin reload that
   does not re-emit `agent/created` for a live agent can no longer leave the plugin
   inert. Disposed agents are never resurrected.
 - **Text and policy versioning.** Only real assistant text (`text-delta` chunks or
-  non-blank text blocks) resets silence: reasoning, tool calls, tool results and
-  notices do not, and no minimum length is applied. Policies carry
+  text blocks containing a letter or digit) resets silence: reasoning, tool calls,
+  tool results, notices, whitespace, control fragments and pure punctuation such
+  as `。` or `!` do not, and no minimum length is applied, so `OOM`, `评测完成` and
+  `601 112/500` all count. Text from another turn/step never confirms the pending
+  checkpoint. Policies carry
   `policyVersion: 2`; legacy and rc.1 policies are upgraded exactly once, and
   compaction restores the current policy exactly once.
 - **Redacted diagnostics.** `debugTrace` (default off) emits whitelisted, hashed,
   rate-limited JSON through the host logger; no user or assistant text, reasoning,
   tool arguments or credentials are recorded, and no file or network side channel
   is created.
-- Tests: 61 pass (34 modernised legacy cases + 27 new behaviour cases), including
+- Tests: 71 pass (34 modernised legacy cases + 37 behaviour cases), including
   virtual 36-minute and 2-hour silences, budget exhaustion/refill, dropped
-  proposals, unreadable history, correlation, dedupe, resume, compaction and
-  waterfall passthrough.
-- Artifact: `dsh-progress-reporter-0.3.0-rc.2.tgz`.
+  proposals, unreadable history, correlation, duplicate end events, UNKNOWN
+  handling, punctuation-only text, resume budget, zero capacity, id-less user
+  messages, dedupe, compaction and waterfall passthrough.
+- Artifact: `dsh-progress-reporter-0.3.0-rc.2.tgz` (first candidate, superseded by
+  0.3.0-rc.3). The tag `v0.3.0-rc.2` and its artifact are immutable.
 
 ## 0.3.0-rc.1 - 2026-12-14
 

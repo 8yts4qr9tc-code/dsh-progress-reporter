@@ -9,8 +9,8 @@ Node v24.21.0 (Electron Node used for the packaged-plugin install check).
 Command: `npm test` in `/Users/linlinlin/projects/dsh-progress-reporter-v0.3`.
 
 ```
-tests 61
-pass 61
+tests 71
+pass 71
 fail 0
 ```
 
@@ -21,20 +21,25 @@ Composition:
   version 2, lazy state vs disposal). No case was deleted to hide a regression;
   the same file still covers reject/abort passthrough, the empty-step guard,
   subagent exclusion, stream text detection, disposal and legacy policy dedupe.
-- `test/rc2-behavior.test.js` — 27 new cases:
+- `test/rc2-behavior.test.js` — 37 cases:
   - budget: initial capacity, fractional refill, capacity clamp, empty budget,
     commit-only spending, dropped proposal free, duplicate commit, lost event
     reconciliation, clock rollback, legacy `maxRemindersPerTurn` (no cap by
     default, hard cap with `legacyReminderCap: true`), new-task floor, 300 s
-    floor cooldown, duplicate id gets nothing, resume/clear/compaction capped at
-    one token;
+    floor cooldown, duplicate id gets nothing, resume/clear/compaction start
+    empty and a repeated resume grants nothing, zero capacity denies the floor,
+    a user message without a stable id never earns the floor;
   - virtual timelines: 36 minutes (≥ 6 reminders, gap ≤ 320 s) and 2 hours
     (≥ 20 reminders, gap ≤ 360 s) with no permanent stop;
   - correlation: uncommitted ≠ ignored, committed-but-unknown, only-tool-call
-    response, frame from another step leaves the window open, Level 1 → Level 2
-    after two unanswered checkpoints, reset after visible text;
+    response, frame from another step leaves the window open, a commit alone never
+    escalates, UNKNOWN (`assistant/attempt`) never escalates, failed/aborted/
+    abandoned attempts never escalate, duplicate end events count once, text of
+    another step never confirms, Level 1 → Level 2 only after two reliably
+    correlated text-free responses, reset after visible text;
   - text and tool steps: reasoning/tool call/tool result/`time-context`/blank or
-    punctuation do not reset silence; a short Chinese line does; accelerator
+    punctuation, control fragments and whitespace do not reset silence; a short
+    Chinese line, `OOM` and `601 112/500` do; accelerator
     before the interval but never before `minReportIntervalSeconds`, never past an
     empty budget;
   - lifecycle: duplicate user id, same text new id, compaction restores the policy
@@ -57,19 +62,19 @@ ISO=$(mktemp -d)
 HOME=$ISO DSH_HOME=$ISO/.dsh \
   ELECTRON_RUN_AS_NODE=1 "/Applications/USTC TokenWorks.app/Contents/MacOS/词元工坊" \
   "/Applications/USTC TokenWorks.app/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js" \
-  plugin --profile rc2 add dsh-progress-reporter-0.3.0-rc.2.tgz --offline
+  plugin --profile rc3 add dsh-progress-reporter-0.3.0-rc.3.tgz --offline
 ```
 
-Result: `+ dsh-progress-reporter 0.3.0-rc.2`, installed through pnpm 11.28.5 with no
+Result: `+ dsh-progress-reporter 0.3.0-rc.3`, installed through pnpm 11.28.5 with no
 version exemption and no compatibility rejection (the only notice was the usual
 generic peer-dependency warning). `plugin list` reports
-`dsh-progress-reporter@0.3.0-rc.2`. `--dump-config` shows the installed rc.2
+`dsh-progress-reporter@0.3.0-rc.3`. `--dump-config` shows the installed rc.2
 defaults composed into the profile (bucket 3 / refill 300 / maxBackoff 300 /
 accelerator 6 / diagnostics off).
 
 Running the packaged suite inside the installed package
 (`node --test test/*.test.js` in
-`$ISO/.dsh/profiles/rc2/node_modules/dsh-progress-reporter`): **61 tests, 61 pass**.
+`$ISO/.dsh/profiles/rc3/node_modules/dsh-progress-reporter`): **71 tests, 71 pass**.
 
 ### 2.2 Load and behaviour in the real host runtime
 
@@ -90,7 +95,7 @@ step 1 proposals: policy,user
 checkpoints in 36 min: 8
 times (s): 60, 180, 420, 720, 1020, 1320, 1620, 1920
 max gap (s): 300
-levels: 1,1,2,2,2,2,2,2
+levels: 1,1,1,1,1,1,1,1
 diagnostics lines: 0
 OK
 
@@ -108,6 +113,29 @@ while `debugTrace` is off.
 Limitation of this check: it verifies the plugin container and the host event
 contracts, not a live model. Whether a real model then writes visible text is
 model behaviour (section 4).
+
+### 2.3 Behaviour after the review fix round
+
+The response state machine was corrected after the first candidate was reviewed:
+
+- `commitCheckpoint()` no longer raises the confirmed-unanswered count. A commit
+  only spends a token, advances the backoff counter and opens an awaiting window.
+- The count rises only for a response correlated to the same turn/step whose
+  stream settles as `committed` + `assistant/message` with no meaningful text.
+- `assistant/attempt` payloads are `{turn, step, stream}` with no success flag, so
+  that settlement is recorded as UNKNOWN and never as a confirmed ignore.
+- Text detection now requires at least one letter or digit, so `。`, `!`, `...`,
+  control fragments and whitespace no longer reset silence, while `OOM`,
+  `评测完成` and `601 112/500` do.
+- Text from another turn/step no longer confirms the awaiting checkpoint.
+- `resume` / `clear` / `compaction` start with an empty bucket; the new-task floor
+  is clamped by `reminderBucketCapacity` and requires a stable `message.id`.
+
+Because the runtime check drives no model responses at all, its checkpoints now
+report `levels: 1,1,1,1,1,1,1,1` for 36 minutes (all Level 1) — escalation needs
+real response evidence, which Phase I's live-model run would provide. The 120-minute
+run stays at Level 1 for the same reason and still produces 25 checkpoints with a
+300 s maximum gap.
 
 ## 3. Real session evidence for the original failure (read-only)
 
@@ -146,7 +174,7 @@ model behaviour that was not observed.
 2. Install the candidate into a scratch profile first (see `docs/release-steps.md`)
    and confirm DSH starts with no plugin error.
 3. On the real profile, replace the plugin with
-   `dsh-progress-reporter-0.3.0-rc.2.tgz`, restart TokenWorks, open a **new**
+   `dsh-progress-reporter-0.3.0-rc.3.tgz`, restart TokenWorks, open a **new**
    session in a long-task project (not a resumed one).
 4. Run a task expected to take more than ~10 minutes with real work between tool
    calls (a training/evaluation job or a long build).
@@ -163,7 +191,24 @@ model behaviour that was not observed.
    the plugin loads again. Uninstalling the plugin also works: `plugin --profile
    desktop remove dsh-progress-reporter`.
 
-## 6. Known limits recorded
+## 6. Review fix table (0.3.0-rc.2 → 0.3.0-rc.3)
+
+| Report item | Defect reproduced | Fix in this build | Test |
+| --- | --- | --- | --- |
+| P1-1 commit counted as ignored response | three commits without any response event escalated to Level 2; UNKNOWN history did the same | `commitCheckpoint()` only spends a token / opens the awaiting window; only `committed` + `assistant/message` correlated to the same turn+step with no meaningful text raises `consecutiveUnanswered`; `assistant/attempt`, failures, retries, aborts and duplicates record UNKNOWN | `a committed checkpoint alone never raises…`, `UNKNOWN delivery is never counted…`, `failed, aborted and abandoned attempts…`, `a duplicate end event never counts twice`, `escalation needs two reliably correlated…` |
+| P1-2 punctuation counted as text | `。` and `!` reset silence | `isMeaningfulText()` requires at least one letter or digit (no length gate) | `punctuation and control fragments never count…`, `short Chinese, short English and bare metrics all count…` |
+| P1-2 cross-step text confirmed the wrong checkpoint | delayed text of another step closed the awaiting window | `noteVisibleText(…, origin)` compares turn/step; only matching text (or no pending window) clears `awaiting` | `text from another step never confirms…` |
+| P2 resume minted a token | consume, then resume before the natural refill → new reminder | `resume`/`clear`/`compaction` start with an empty bucket | `resume never mints a fresh budget…` |
+| P2 floor could exceed capacity / id-less message earned budget | `reminderBucketCapacity: 0` still granted a floor; an id-less user message refreshed budget | floor clamped by capacity (0 disables) and gated on a stable `message.id` | `a zero-capacity bucket denies the new-task floor`, `a user message without a stable id never earns the floor` |
+| Docs overstated evidence | README/CHANGELOG described 61 tests, a permanent 3-per-turn cap, and (in one draft) claimed the hot-reload trigger was proven | counts updated to 71, per-turn cap statements removed, confirmed source defect separated from the unproven hot-reload trigger, install artifact renamed to rc.3 | manual doc review |
+
+Manifest consistency: `package.json` `dsh.disclosure` declares `network: []`,
+`apiKeys: []`, `retention: "none"`; the diagnostics implementation only emits
+through the host logger and writes no file, opens no port and issues no request, so
+the declaration matches the code. The host logger's own retention stays unknown
+and is listed as a limit.
+
+## 7. Known limits recorded
 
 - Desktop rendering of committed text was not observed offline (NOT VERIFIED).
 - The host logger's retention behaviour for `debugTrace` is unknown.

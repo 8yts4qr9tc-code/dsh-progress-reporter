@@ -102,11 +102,11 @@ the Git commit.
 
 ## Phase I — real host acceptance (partial)
 * DONE: isolated-profile install of the packaged tarball (no version exemption),
-  packaged suite 61/61 inside the installed package, `--dump-config` shows the
+  packaged suite 61/61 inside the installed package (71/71 in 0.3.0-rc.3), `--dump-config` shows the
   rc.2 defaults, and `tools/host-runtime-check.mjs` runs the installed plugin in
   the real Cordis 4.2.0 runtime from the app bundle:
   - 36 min of silence → 8 checkpoints at 60/180/420/720/1020/1320/1620/1920 s,
-    max gap 300 s, levels 1,1,2,2,2,2,2,2;
+    max gap 300 s, levels 1,1,1,1,1,1,1,1 (no response evidence → all Level 1);
   - 120 min → 25 checkpoints, max gap 300 s;
   - diagnostics silent with `debugTrace` off.
 * NOT VERIFIED: live-model A/B/C comparison (plugin off / rc.1 / rc.2) and Desktop
@@ -124,3 +124,20 @@ the Git commit.
   tool call still cannot emit visible text (by design).
 * Artifact: `dsh-progress-reporter-0.3.0-rc.2.tgz`, SHA256 in `SHA256SUMS`;
   tag `v0.3.0-rc.2`. No push, no Release, no npm publish.
+
+## Review round (after external review of 0.3.0-rc.2)
+* P1-1 fixed: `commitCheckpoint()` no longer raises `consecutiveUnanswered`; the
+  count only rises for a response correlated to the same turn/step that settles as
+  `committed` + `assistant/message` with no meaningful text. `assistant/attempt`
+  settlements, failures, retries, aborts, duplicates and unreadable history are
+  UNKNOWN and never counted.
+* P1-2 fixed: `isMeaningfulText()` requires a letter or digit (punctuation,
+  controls, whitespace rejected; no length threshold); visible text only closes the
+  awaiting window when it belongs to the awaited turn/step.
+* P2 fixed: `resume`/`clear`/`compaction` start with an empty bucket; the new-task
+  floor is clamped by `reminderBucketCapacity` and needs a stable `message.id`.
+* Tests: 71 pass (34 legacy + 37 behaviour), including the new boundary cases.
+  Real-Cordis runtime check re-run for 36 and 120 minutes: same timelines, all
+  Level 1, diagnostics silent, OK.
+* Version bumped to `0.3.0-rc.3` because the `v0.3.0-rc.2` tag and tarball are
+  immutable and were already handed to review.

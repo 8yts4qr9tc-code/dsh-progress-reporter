@@ -26,7 +26,7 @@ This plugin does one thing: at a safe step boundary it reminds the model to repo
 Target client: **USTC TokenWorks 0.3.1 (bundled DSH 0.3.0-rc.1, Cordis 4.2.0)**.
 
 1. Open Plugins → Add plugin → Install third-party plugin.
-2. Paste the absolute path of `dsh-progress-reporter-0.3.0-rc.1.tgz`.
+2. Paste the absolute path of `dsh-progress-reporter-0.3.0-rc.3.tgz`.
 3. Check name/version, enable, restart when prompted.
 4. The host enforces `engines.dsh = "0.3.0-rc.1"`; other runtimes are rejected. Do **not** grant a version exemption to bypass it.
 
@@ -126,8 +126,11 @@ It ran inside a single tool call. Use `run_in_background`, or split it into shor
 **Will it duplicate the policy after a restart?**
 No. Derived history is checked at `agent/created`; a resumed session already has it. Only compaction that really removes it restores one copy inside the next request.
 
+**What if the plugin is reloaded while an agent is running?**
+The rc.1 build kept per-agent state only in a WeakMap seeded by `agent/created`, so a replaced plugin instance left the live agent without state and `agent/pre-step` returned early — that is the confirmed cause of the silent 36-minute turn. rc.2 creates the state lazily for an agent it has not seen, with one immediately available reminder (never a full bucket).
+
 **Does it cost extra?**
-It makes no model requests itself. The cost is the 1-3 sentences the model writes when prompted (at most three per turn).
+It makes no model requests itself. The cost is the 1-3 sentences the model writes when prompted; how many reminders can happen is decided by the token bucket (natural recovery: one token every 300 s), not by a fixed per-turn count.
 
 **Does it support other DSH versions?**
 No. `engines.dsh = "0.3.0-rc.1"` and the install gate rejects other runtimes, so an unverified host cannot degrade silently.

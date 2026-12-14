@@ -134,6 +134,50 @@ async function commitVisibleText(ctx, session, time, text = "Base评测完成", 
   await ctx.emit("session/event", session, { type: "assistant/message", time, data: { turn: 1, step, message } });
 }
 
+/**
+ * A normally completed model response with no visible text: the durable
+ * assistant message carries only reasoning/tool calls and its stream settles as
+ * `committed` + `assistant/message`. This is the only evidence that may raise the
+ * confirmed-unanswered count.
+ */
+async function completeWithoutText(harness, time, { turn = 1, step = 2 } = {}) {
+  clock.now = time;
+  const message = assistantMessage([reasoningBlock(), toolCallBlock()], step);
+  harness.session.messages.push(message);
+  await harness.ctx.emit("session/event", harness.session, {
+    type: "assistant/message",
+    time,
+    data: { turn, step, message },
+  });
+  await harness.ctx.emit("agent/assistant-stream", {
+    agent: harness.agent,
+    frame: {
+      type: "end",
+      attemptId: "s:1",
+      turn,
+      step,
+      outcome: { kind: "committed", eventType: "assistant/message", seq: 1 },
+    },
+  });
+}
+
+/** Settle the window the way a failed/interrupted attempt does. */
+async function settleUnknown(harness, time, kind = "attempt-event", { turn = 1, step = 2 } = {}) {
+  clock.now = time;
+  if (kind === "attempt-event") {
+    await harness.ctx.emit("session/event", harness.session, {
+      type: "assistant/attempt",
+      time,
+      data: { turn, step, stream: [] },
+    });
+    return;
+  }
+  await harness.ctx.emit("agent/assistant-stream", {
+    agent: harness.agent,
+    frame: { type: "end", attemptId: "s:1", turn, step, outcome: { kind: kind } },
+  });
+}
+
 test("diagnostics stay silent unless debugTrace is enabled", async () => {
   const harness = setup();
   await bootstrap(harness);
@@ -312,7 +356,7 @@ test("a response from another step leaves the reminder window open", async () =>
   assert.ok(next.messages.length >= 1);
 });
 
-test("escalation needs two unanswered checkpoints", async () => {
+test("escalation needs two reliably correlated, normally completed, text-free responses", async () => {
   const harness = setup();
   await bootstrap(harness);
   const levels = [];
@@ -322,8 +366,183 @@ test("escalation needs two unanswered checkpoints", async () => {
     assert.ok(notice);
     levels.push(notice.source.level);
     await commit(harness.ctx, harness.session, notice, time);
+    await completeWithoutText(harness, time + 1);
   }
   assert.deepEqual(levels, [1, 1, 2]);
+});
+
+test("a committed checkpoint alone never raises the confirmed-unanswered count", async () => {
+  const harness = setup();
+  await bootstrap(harness);
+  const levels = [];
+  for (const time of [60000, 180000, 420000, 720000]) {
+    const result = await harness.preStepAt(time);
+    const notice = result.messages.find((m) => m.source.purpose === "checkpoint");
+    assert.ok(notice);
+    levels.push(notice.source.level);
+    await commit(harness.ctx, harness.session, notice, time);
+  }
+  assert.deepEqual(levels, [1, 1, 1, 1], "no response evidence must never escalate");
+});
+
+test("UNKNOWN delivery is never counted as a confirmed ignored reminder", async () => {
+  const harness = setup();
+  await bootstrap(harness);
+  const levels = [];
+  for (const time of [60000, 180000, 420000, 720000, 1_020_000]) {
+    const result = await harness.preStepAt(time);
+    const notice = result.messages.find((m) => m.source.purpose === "checkpoint");
+    assert.ok(notice);
+    levels.push(notice.source.level);
+    await commit(harness.ctx, harness.session, notice, time);
+    await settleUnknown(harness, time + 1, "attempt-event");
+  }
+  assert.deepEqual(levels, [1, 1, 1, 1, 1]);
+});
+
+test("failed, aborted and abandoned attempts never count as unanswered", async () => {
+  const harness = setup();
+  await bootstrap(harness);
+  const levels = [];
+  for (const [time, kind] of [
+    [60000, "abandoned"],
+    [180000, "attempt-event"],
+    [420000, "abandoned"],
+  ]) {
+    const result = await harness.preStepAt(time);
+    const notice = result.messages.find((m) => m.source.purpose === "checkpoint");
+    assert.ok(notice);
+    levels.push(notice.source.level);
+    await commit(harness.ctx, harness.session, notice, time);
+    await settleUnknown(harness, time + 1, kind);
+  }
+  assert.deepEqual(levels, [1, 1, 1]);
+});
+
+test("a duplicate end event never counts twice", async () => {
+  const harness = setup();
+  await bootstrap(harness);
+  const first = await harness.preStepAt(60000);
+  const notice = first.messages.find((m) => m.source.purpose === "checkpoint");
+  await commit(harness.ctx, harness.session, notice, 60000);
+  await completeWithoutText(harness, 60001);
+  // The same response is reported again by a late duplicate frame.
+  await completeWithoutText(harness, 60002);
+  const second = await harness.preStepAt(180000);
+  const second2 = second.messages.find((m) => m.source.purpose === "checkpoint");
+  await commit(harness.ctx, harness.session, second2, 180000);
+  await completeWithoutText(harness, 180001);
+  // Only two real responses were confirmed, so the third checkpoint escalates
+  // and a spurious third confirmation would have escalated it earlier.
+  const third = await harness.preStepAt(420000);
+  assert.equal(third.messages.find((m) => m.source.purpose === "checkpoint").source.level, 2);
+});
+
+test("text from another step never confirms the awaiting checkpoint", async () => {
+  const harness = setup();
+  await bootstrap(harness);
+  const first = await harness.preStepAt(60000);
+  const notice = first.messages.find((m) => m.source.purpose === "checkpoint");
+  await commit(harness.ctx, harness.session, notice, 60000);
+  // Delayed text of an earlier, unrelated step.
+  clock.now = 61000;
+  await harness.ctx.emit("agent/assistant-stream", {
+    agent: harness.agent,
+    frame: { type: "chunk", attemptId: "s:0", turn: 1, step: 9, time: 91000, chunk: { type: "text-delta", text: "old news" } },
+  });
+  await completeWithoutText(harness, 62000);
+  const second = await harness.preStepAt(180000);
+  const second2 = second.messages.find((m) => m.source.purpose === "checkpoint");
+  await commit(harness.ctx, harness.session, second2, 180000);
+  await completeWithoutText(harness, 180001);
+  const third = await harness.preStepAt(420000);
+  assert.equal(
+    third.messages.find((m) => m.source.purpose === "checkpoint").source.level,
+    2,
+    "the unrelated text must not be accepted as an answer",
+  );
+});
+
+test("punctuation and control fragments never count as progress text", async () => {
+  for (const text of ["。", "!", "...", "———", "  \n\t ", "\u0000\u0001"]) {
+    const harness = setup();
+    await bootstrap(harness);
+    const first = await harness.preStepAt(60000);
+    const notice = first.messages.find((m) => m.source.purpose === "checkpoint");
+    await commit(harness.ctx, harness.session, notice, 60000);
+    await commitVisibleText(harness.ctx, harness.session, 70000, text, 2);
+    // A reset would allow the next checkpoint 60 s after the text (130000); with
+    // no reset the doubling backoff keeps it at 180000.
+    const early = await harness.preStepAt(170000);
+    assert.equal(early.messages.filter((m) => m.source.purpose === "checkpoint").length, 0,
+      `"${JSON.stringify(text)}" must not reset the silence`);
+    const due = await harness.preStepAt(180000);
+    assert.equal(due.messages.filter((m) => m.source.purpose === "checkpoint").length, 1);
+  }
+});
+
+test("short Chinese, short English and bare metrics all count as progress text", async () => {
+  for (const text of ["评测完成", "OOM", "601 112/500"]) {
+    const harness = setup();
+    await bootstrap(harness);
+    const first = await harness.preStepAt(60000);
+    const notice = first.messages.find((m) => m.source.purpose === "checkpoint");
+    await commit(harness.ctx, harness.session, notice, 60000);
+    await commitVisibleText(harness.ctx, harness.session, 70000, text, 2);
+    const result = await harness.preStepAt(120000);
+    assert.equal(result.messages.filter((m) => m.source.purpose === "checkpoint").length, 0,
+      `"${text}" must reset the silence`);
+  }
+});
+
+test("resume never mints a fresh budget and repeated resume grants nothing", async () => {
+  const harness = setup();
+  await bootstrap(harness);
+  const first = await harness.preStepAt(60000);
+  await commit(harness.ctx, harness.session, first.messages.find((m) => m.source.purpose === "checkpoint"), 60000);
+  const second = await harness.preStepAt(180000);
+  await commit(harness.ctx, harness.session, second.messages.find((m) => m.source.purpose === "checkpoint"), 180000);
+
+  // Reload/resume: the previous state is gone, the new one starts empty.
+  const resumedSession = createSession();
+  const resumedAgent = createAgent(resumedSession);
+  clock.now = 200000;
+  await harness.ctx.emit("agent/created", { agent: resumedAgent, source: "resume" });
+  const run2 = (now) => harness.preStepAt(now, { agent: resumedAgent });
+  // 200 s later the natural refill is still below one token: no reminder, i.e.
+  // resume did not hand out an immediate (or full) bucket.
+  const afterResume = await run2(400000);
+  assert.equal(afterResume.messages.filter((m) => m.source.purpose === "checkpoint").length, 0);
+
+  // Resume again: the budget is not refreshed by the new agent object either.
+  const againSession = createSession();
+  const againAgent = createAgent(againSession);
+  clock.now = 410000;
+  await harness.ctx.emit("agent/created", { agent: againAgent, source: "resume" });
+  const afterAgain = await harness.preStepAt(415000, { agent: againAgent });
+  assert.equal(afterAgain.messages.filter((m) => m.source.purpose === "checkpoint").length, 0);
+});
+
+test("a zero-capacity bucket denies the new-task floor", async () => {
+  const harness = setup({ reminderBucketCapacity: 0 });
+  await bootstrap(harness);
+  const result = await harness.preStepAt(60000, { messages: [userMessage("new work", "n2")] });
+  assert.equal(result.messages.filter((m) => m.source.purpose === "checkpoint").length, 0);
+});
+
+test("a user message without a stable id never earns the floor", async () => {
+  const harness = setup({ reminderBucketCapacity: 1 });
+  await bootstrap(harness);
+  const first = await harness.preStepAt(60000);
+  await commit(harness.ctx, harness.session, first.messages.find((m) => m.source.purpose === "checkpoint"), 60000);
+  // Identity-less task: it must not top the empty bucket up.
+  const idless = await harness.preStepAt(120000, {
+    messages: [{ role: "user", content: [{ type: "text", text: "no id" }], source: { kind: "user" } }],
+  });
+  assert.equal(idless.messages.filter((m) => m.source.purpose === "checkpoint").length, 0);
+  // Natural refill still works after the cooldown.
+  const later = await harness.preStepAt(420000);
+  assert.equal(later.messages.filter((m) => m.source.purpose === "checkpoint").length, 1);
 });
 
 test("reasoning and tool arguments never reset the silence", async () => {
